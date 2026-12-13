@@ -85,9 +85,14 @@ LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         RECT rc{};
         GetClientRect(hWnd, &rc);
         bool rightHalf = pt.x > (rc.right - rc.left) / 2;
-        char path[MAX_PATH] = {};
-        if (DragQueryFileA(drop, 0, path, MAX_PATH) && g_app) {
-            g_app->onDropFile(path, rightHalf);
+        wchar_t wpath[MAX_PATH] = {};
+        if (DragQueryFileW(drop, 0, wpath, MAX_PATH) && g_app) {
+            int n = WideCharToMultiByte(CP_UTF8, 0, wpath, -1, nullptr, 0, nullptr, nullptr);
+            if (n > 1) {
+                std::string utf8(n - 1, '\0');
+                WideCharToMultiByte(CP_UTF8, 0, wpath, -1, utf8.data(), n, nullptr, nullptr);
+                g_app->onDropFile(utf8, rightHalf);
+            }
         }
         DragFinish(drop);
         return 0;

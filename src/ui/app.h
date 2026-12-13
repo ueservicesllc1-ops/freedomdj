@@ -104,6 +104,8 @@ private:
     void drawEventSchedulerPopup();
     void drawTrackCleanerPopup();
     void drawPadsEditorPopup();
+    void drawLyricsEditorPopup();
+    void drawVideoEditorPopup();
     void drawKeyboardMap(float width);
     void startBatchAnalyze(const std::vector<std::string>& paths);
     void pollBatchAnalyze();
@@ -144,10 +146,17 @@ private:
     std::mutex batchMtx_;
     std::vector<TrackMeta> batchResults_;
 
-    // Track Cleaner & Pads Editor popups
+    // Track Cleaner, Pads Editor, Lyrics Editor & Video Editor popups
     std::string cleanerPath_;
     float cleanStart_ = 10.0f, cleanEnd_ = 12.0f;
     bool openPadsEditor_ = false;
+    int lyricsEditDeck_ = -1;
+    char newLyricText_[160] = "";
+    float newLyricTime_ = 0.0f;
+    bool openVideoEditor_ = false;
+    char vidBannerBuf_[128] = "";
+    int vidBannerPos_ = 2; // 0=Top, 1=Center, 2=Bottom
+    bool vidBannerOn_ = false;
     std::array<int, 4> customPadAction_{{0, 1, 2, 3}}; // 0=HotCue1..4, 1=Brake, 2=Slip, 3=Sync, 4=KeyLock, 5=Sampler0..3
     char customPadLabel_[4][24] = {"CUE 1", "BRAKE", "SLIP", "AIRHORN"};
     float crossfader_ = 0.5f;

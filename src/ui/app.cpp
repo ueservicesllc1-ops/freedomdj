@@ -646,6 +646,8 @@ void App::render(float width, float height) {
     drawEventSchedulerPopup();
     drawTrackCleanerPopup();
     drawPadsEditorPopup();
+    drawLyricsEditorPopup();
+    drawVideoEditorPopup();
 
     if (showVideoOut_) {
         ImGui::SetNextWindowSize(ImVec2(800, 460), ImGuiCond_FirstUseEver);
@@ -658,11 +660,25 @@ void App::render(float width, float height) {
                                       reinterpret_cast<ImTextureID>(videoSrvs_[1]),
                                       crossfader_, videoTransition_,
                                       masterVuSmooth_, float(ImGui::GetTime()), visualMode_, videoFx_);
-            if (!videoOverlayText_.empty()) {
+            // Show timed overlay, persistent Video Editor banner, or live synced lyrics on Video Out!
+            std::string activeOverlay = !videoOverlayText_.empty() ? videoOverlayText_
+                                      : (vidBannerOn_ && vidBannerBuf_[0] ? std::string(vidBannerBuf_) : "");
+            if (activeOverlay.empty() && showLyrics_) {
+                int ld = (crossfader_ < 0.5f) ? 0 : 1;
+                double lpos = engine_.deck(ld).positionSeconds();
+                for (int i = int(decks_[ld].lyrics.size()) - 1; i >= 0; --i) {
+                    if (decks_[ld].lyrics[i].timeSec <= lpos && lpos - decks_[ld].lyrics[i].timeSec < 6.0) {
+                        activeOverlay = decks_[ld].lyrics[i].text;
+                        break;
+                    }
+                }
+            }
+            if (!activeOverlay.empty()) {
                 ImDrawList* vdl = ImGui::GetWindowDrawList();
-                ImVec2 ts = ImGui::CalcTextSize(videoOverlayText_.c_str());
-                vdl->AddRectFilled(ImVec2(p0.x, p1.y - 44), p1, IM_COL32(0, 0, 0, 175));
-                vdl->AddText(ImVec2((p0.x + p1.x - ts.x) * 0.5f, p1.y - 30), IM_COL32(255, 255, 255, 255), videoOverlayText_.c_str());
+                ImVec2 ts = ImGui::CalcTextSize(activeOverlay.c_str());
+                float by = (vidBannerPos_ == 0) ? p0.y : (vidBannerPos_ == 1 ? (p0.y + p1.y) * 0.5f - 22.0f : p1.y - 44.0f);
+                vdl->AddRectFilled(ImVec2(p0.x, by), ImVec2(p1.x, by + 44.0f), IM_COL32(0, 0, 0, 175));
+                vdl->AddText(ImVec2((p0.x + p1.x - ts.x) * 0.5f, by + 14.0f), IM_COL32(255, 255, 255, 255), activeOverlay.c_str());
             }
             ImGui::Dummy(avail);
         }
@@ -955,8 +971,10 @@ void App::drawDeck(int d, float width, float height) {
         if (!ui.analysis.camelot.empty()) ImGui::TextDisabled("%s", ui.analysis.camelot.c_str());
         ImGui::SetCursorScreenPos(ImVec2(innerLeft + innerW - statsW, wp.y + 26));
         ImGui::TextDisabled("-%s", formatTime(dur - pos).c_str());
-        ImGui::SameLine(0, 6);
+        ImGui::SameLine(0, 4);
         if (ImGui::SmallButton("GRID")) bpmEditDeck_ = d;
+        ImGui::SameLine(0, 3);
+        if (ImGui::SmallButton("LRC")) lyricsEditDeck_ = d;
         // Overview waveform bar inside header
         ImGui::SetCursorScreenPos(ImVec2(innerLeft, wp.y + 34));
         drawDeckOverviewBar(d, innerW - statsW - 10, 22.0f);
@@ -969,8 +987,10 @@ void App::drawDeck(int d, float width, float height) {
         if (!ui.analysis.camelot.empty()) ImGui::TextDisabled("%s", ui.analysis.camelot.c_str());
         ImGui::SetCursorScreenPos(ImVec2(innerLeft, wp.y + 26));
         ImGui::TextDisabled("-%s", formatTime(dur - pos).c_str());
-        ImGui::SameLine(0, 6);
+        ImGui::SameLine(0, 4);
         if (ImGui::SmallButton("GRID")) bpmEditDeck_ = d;
+        ImGui::SameLine(0, 3);
+        if (ImGui::SmallButton("LRC")) lyricsEditDeck_ = d;
         ImVec2 ts = ImGui::CalcTextSize(titleText.c_str());
         ImGui::SetCursorScreenPos(ImVec2(innerLeft + innerW - std::min(ts.x, innerW - statsW - 10), wp.y + 10));
         ImGui::Text("%s", titleText.c_str());
@@ -1114,6 +1134,12 @@ void App::drawDeck(int d, float width, float height) {
     double angle = pos * (33.333 / 60.0) * 6.283185307179586; // 33.3 RPM vinyl rotation
     float scrub = ui::JogWheel("##jog", jogR, angle, deck.isPlaying(), kDeckCol[d], "FREEDOM DJ", effBpm,
                                reinterpret_cast<ImTextureID>(videoSrvs_[d]));
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* pay = ImGui::AcceptDragDropPayload("FDJ_TRACK")) {
+            startLoadAsync(d, static_cast<const char*>(pay->Data));
+        }
+        ImGui::EndDragDropTarget();
+    }
     if (scrub != 0.0f && dur > 0.0) {
         deck.seekSeconds(std::clamp(pos + scrub, 0.0, dur));
     }
@@ -1152,6 +1178,13 @@ void App::drawDeck(int d, float width, float height) {
     ImGui::TextDisabled("%+.1f%%", ui.pitchPct);
 
     ImGui::EndChild();
+    // Accept drag & drop anywhere on the entire Deck A / Deck B panel!
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* pay = ImGui::AcceptDragDropPayload("FDJ_TRACK")) {
+            startLoadAsync(d, static_cast<const char*>(pay->Data));
+        }
+        ImGui::EndDragDropTarget();
+    }
     ImGui::PopStyleColor();
     ImGui::PopID();
 }
@@ -1280,9 +1313,13 @@ void App::drawCenterMixer(float width, float height) {
         ImGui::Combo("##vfx", &videoFx_, kVideoFx, 5);
 
         ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 58.0f));
-        if (ui::HardwareButton("##vout", showVideoOut_ ? "CLOSE OUT" : "VIDEO OUT", ImVec2(pvW, 22),
+        if (ui::HardwareButton("##vout", showVideoOut_ ? "CLOSE OUT" : "VIDEO OUT", ImVec2(pvW * 0.62f, 22),
                                showVideoOut_, IM_COL32(22, 165, 224, 255))) {
             showVideoOut_ = !showVideoOut_;
+        }
+        ImGui::SameLine(0, 3);
+        if (ui::HardwareButton("##vedit", "EDIT", ImVec2(pvW * 0.35f, 22), false, IM_COL32(64, 112, 168, 255))) {
+            openVideoEditor_ = true;
         }
     } else if (mixerTab_ == 2) {
         // SCRATCH MIXER: Dual Vertically Scrolling Waveforms + Beat Lock
@@ -1498,6 +1535,13 @@ void App::drawBrowser(float width, float height) {
                         int target = engine_.deck(0).isPlaying() && !engine_.deck(1).isPlaying() ? 1 : 0;
                         startLoadAsync(target, p.string());
                     }
+                }
+                // Drag any song/video directly onto Deck A, Deck B, or either Jog Wheel!
+                if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+                    std::string fullP = p.string();
+                    ImGui::SetDragDropPayload("FDJ_TRACK", fullP.c_str(), fullP.size() + 1);
+                    ImGui::Text("Drop on Deck A / Deck B: %s", name.c_str());
+                    ImGui::EndDragDropSource();
                 }
                 // Right-click Context Menu (Analyze, Add to List, Track Cleaner, Load)
                 if (ImGui::BeginPopupContextItem("RowCtx")) {
@@ -1760,6 +1804,72 @@ void App::drawBrowser(float width, float height) {
 
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
+}
+
+void App::drawLyricsEditorPopup() {
+    if (lyricsEditDeck_ >= 0) ImGui::OpenPopup("LYRICS EDITOR (.LRC)");
+    if (ImGui::BeginPopupModal("LYRICS EDITOR (.LRC)", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        int d = std::clamp(lyricsEditDeck_, 0, 1);
+        auto& ui = decks_[d];
+        auto& dk = engine_.deck(d);
+        ImGui::Text("Lyrics Editor - Deck %c: %s", char('A' + d), ui.title.c_str());
+        ImGui::Separator();
+        ImGui::SetNextItemWidth(75); ImGui::InputFloat("Sec", &newLyricTime_, 0, 0, "%.2f");
+        ImGui::SameLine();
+        if (ImGui::Button("Stamp Now")) newLyricTime_ = float(dk.positionSeconds());
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(240); ImGui::InputTextWithHint("##ltxt", "Lyric line...", newLyricText_, sizeof(newLyricText_));
+        ImGui::SameLine();
+        if (ImGui::Button("+ Add") && newLyricText_[0]) {
+            ui.lyrics.push_back({double(newLyricTime_), newLyricText_});
+            std::sort(ui.lyrics.begin(), ui.lyrics.end(), [](const auto& a, const auto& b) { return a.timeSec < b.timeSec; });
+            newLyricText_[0] = '\0';
+        }
+        ImGui::Separator();
+        ImGui::BeginChild("LrcList", ImVec2(480, 180), true);
+        for (int i = 0; i < int(ui.lyrics.size()); ++i) {
+            ImGui::PushID(1300 + i);
+            ImGui::Text("[%s] %s", formatTime(ui.lyrics[i].timeSec).c_str(), ui.lyrics[i].text.c_str());
+            ImGui::SameLine(420);
+            if (ImGui::SmallButton("Del")) { ui.lyrics.erase(ui.lyrics.begin() + i); ImGui::PopID(); break; }
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+        if (ImGui::Button("Save .lrc", ImVec2(110, 28)) && !ui.path.empty()) {
+            auto lrcPath = std::filesystem::path(ui.path);
+            lrcPath.replace_extension(".lrc");
+            std::ofstream out(lrcPath, std::ios::trunc);
+            for (const auto& ly : ui.lyrics) {
+                int mm = int(ly.timeSec) / 60;
+                double ss = ly.timeSec - mm * 60.0;
+                char buf[32]; std::snprintf(buf, sizeof(buf), "[%02d:%05.2f]", mm, ss);
+                out << buf << ly.text << "\n";
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Close", ImVec2(90, 28))) { lyricsEditDeck_ = -1; ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
+}
+
+void App::drawVideoEditorPopup() {
+    if (openVideoEditor_) { ImGui::OpenPopup("VIDEO EDITOR"); openVideoEditor_ = false; }
+    if (ImGui::BeginPopupModal("VIDEO EDITOR", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("Live Video Overlay, Visuals & Effects Editor");
+        ImGui::Separator();
+        ImGui::Checkbox("Show Text Banner on Video Out", &vidBannerOn_);
+        ImGui::SetNextItemWidth(320);
+        ImGui::InputTextWithHint("Banner Text", "e.g. FREEDOM DJ LIVE / EVENT NAME", vidBannerBuf_, sizeof(vidBannerBuf_));
+        const char* posLbls[] = {"Top", "Center", "Bottom"};
+        ImGui::Combo("Banner Position", &vidBannerPos_, posLbls, 3);
+        ImGui::Checkbox("Show Synced Lyrics on Video Out", &showLyrics_);
+        ImGui::Combo("Transition", &videoTransition_, kVideoTrans, 10);
+        ImGui::Combo("Video FX", &videoFx_, kVideoFx, 5);
+        ImGui::Combo("Audio Visualizer", &visualMode_, kVisualModes, 3);
+        ImGui::Spacing();
+        if (ImGui::Button("Close", ImVec2(100, 28))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
 }
 
 void App::drawTrackCleanerPopup() {

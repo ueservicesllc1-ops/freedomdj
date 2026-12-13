@@ -24,18 +24,18 @@ void ensureMfVideo() {
     std::call_once(flag, []() { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET); });
 }
 
+// Properly distinguish valid UTF-8 vs Windows-1252/ACP (Spanish accents like ó, á, ñ).
 std::wstring toWide(const std::string& s) {
     if (s.empty()) return {};
-    int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), nullptr, 0);
+    int len = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.c_str(), int(s.size()), nullptr, 0);
+    UINT cp = CP_UTF8;
     if (len <= 0) {
+        cp = CP_ACP;
         len = MultiByteToWideChar(CP_ACP, 0, s.c_str(), int(s.size()), nullptr, 0);
         if (len <= 0) return {};
-        std::wstring out(len, L'\0');
-        MultiByteToWideChar(CP_ACP, 0, s.c_str(), int(s.size()), out.data(), len);
-        return out;
     }
     std::wstring out(len, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), out.data(), len);
+    MultiByteToWideChar(cp, (cp == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0), s.c_str(), int(s.size()), out.data(), len);
     return out;
 }
 
@@ -82,10 +82,12 @@ void VideoPlayer::decodeLoop(std::string path) {
     IMFMediaType* actual = nullptr;
     UINT32 w = 0, h = 0, strideAttr = 0;
     LONG defaultStride = 0;
+    UINT32 ds = 1, outW = 0, outH = 0;
     std::wstring wpath = toWide(path);
 
-    if (FAILED(MFCreateAttributes(&attrs, 1))) goto done;
+    if (FAILED(MFCreateAttributes(&attrs, 2))) goto done;
     attrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+    attrs->SetUINT32(MF_LOW_LATENCY, TRUE);
 
     if (FAILED(MFCreateSourceReaderFromURL(wpath.c_str(), attrs, &reader)) || !reader) goto done;
 
@@ -106,13 +108,18 @@ void VideoPlayer::decodeLoop(std::string path) {
         defaultStride = static_cast<LONG>(strideAttr);
     }
 
-    width_.store(int(w));
-    height_.store(int(h));
+    // Fast integer downscale for 1080p / 1440p / 4K videos so playback stays smooth at 60 FPS!
+    ds = (w > 2200) ? 3u : (w > 1100 ? 2u : 1u);
+    outW = std::max(1u, w / ds);
+    outH = std::max(1u, h / ds);
+
+    width_.store(int(outW));
+    height_.store(int(outH));
     hasVideo_.store(true);
 
     {
         double decodedSec = -10.0;
-        std::vector<uint8_t> scratch(size_t(w) * size_t(h) * 4);
+        std::vector<uint8_t> scratch(size_t(outW) * size_t(outH) * 4);
 
         auto copySample = [&](IMFSample* sample) {
             IMFMediaBuffer* buf = nullptr;
@@ -124,18 +131,24 @@ void VideoPlayer::decodeLoop(std::string path) {
                 if (absStride < int(w * 4)) absStride = int(w * 4);
                 bool flip = (defaultStride < 0);
                 if (DWORD(absStride) * h <= bytes) {
-                    for (UINT32 y = 0; y < h; ++y) {
-                        const BYTE* srcRow = data + (flip ? (h - 1 - y) : y) * absStride;
-                        uint8_t* dstRow = scratch.data() + y * w * 4;
-                        std::memcpy(dstRow, srcRow, w * 4);
-                        // Ensure alpha = 255 (RGB32 leaves top byte undefined/0)
-                        for (UINT32 x = 0; x < w; ++x) dstRow[x * 4 + 3] = 255;
+                    if (ds == 1) {
+                        for (UINT32 y = 0; y < outH; ++y) {
+                            const BYTE* srcRow = data + (flip ? (h - 1 - y) : y) * absStride;
+                            std::memcpy(scratch.data() + y * outW * 4, srcRow, outW * 4);
+                        }
+                    } else {
+                        for (UINT32 y = 0; y < outH; ++y) {
+                            UINT32 sy = flip ? (h - 1 - y * ds) : (y * ds);
+                            const uint32_t* srcRow = reinterpret_cast<const uint32_t*>(data + sy * absStride);
+                            uint32_t* dstRow = reinterpret_cast<uint32_t*>(scratch.data() + y * outW * 4);
+                            for (UINT32 x = 0; x < outW; ++x) dstRow[x] = srcRow[x * ds];
+                        }
                     }
                     std::lock_guard<std::mutex> lk(frameMtx_);
                     frameBgra_.swap(scratch);
-                    scratch.resize(size_t(w) * size_t(h) * 4);
-                    frameW_ = int(w);
-                    frameH_ = int(h);
+                    scratch.resize(size_t(outW) * size_t(outH) * 4);
+                    frameW_ = int(outW);
+                    frameH_ = int(outH);
                     frameGen_++;
                 }
                 buf->Unlock();
@@ -147,27 +160,27 @@ void VideoPlayer::decodeLoop(std::string path) {
             double target = targetSec_.load();
             if (target < 0.0) target = 0.0;
 
-            // If we already have a frame close to target (within 1/35s), sleep briefly
-            if (decodedSec >= 0.0 && std::fabs(target - decodedSec) < 0.025) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(8));
+            // Already synced to current playback frame
+            if (decodedSec >= 0.0 && target >= decodedSec - 0.03 && target <= decodedSec + 0.028) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 continue;
             }
 
-            // Seek if target jumped backward or far forward (> 0.6s)
-            if (decodedSec < 0.0 || target < decodedSec - 0.05 || target > decodedSec + 0.65) {
+            // Seek if jumped backward or far forward (> 1.0s)
+            if (decodedSec < 0.0 || target < decodedSec - 0.08 || target > decodedSec + 1.0) {
                 PROPVARIANT var;
                 PropVariantInit(&var);
                 var.vt = VT_I8;
-                var.hVal.QuadPart = LONGLONG(target * 10000000.0); // 100-ns units
+                var.hVal.QuadPart = LONGLONG(target * 10000000.0);
                 reader->SetCurrentPosition(GUID_NULL, var);
                 PropVariantClear(&var);
                 decodedSec = -1.0;
             }
 
-            // Read frames until we reach target (cap burst so we stay responsive to stop/seek)
-            IMFSample* lastSample = nullptr;
-            double lastTs = decodedSec;
-            for (int step = 0; step < 30 && !stop_.load(); ++step) {
+            // Step forward (skipping late frames without copying pixels!) until we hit target
+            IMFSample* bestSample = nullptr;
+            double bestTs = decodedSec;
+            for (int step = 0; step < 45 && !stop_.load(); ++step) {
                 DWORD flags = 0;
                 LONGLONG ts = 0;
                 IMFSample* sample = nullptr;
@@ -177,18 +190,19 @@ void VideoPlayer::decodeLoop(std::string path) {
                     break;
                 }
                 if (sample) {
-                    if (lastSample) lastSample->Release();
-                    lastSample = sample;
-                    lastTs = double(ts) / 10000000.0;
-                    if (lastTs >= target - 0.015) break;
+                    if (bestSample) bestSample->Release();
+                    bestSample = sample;
+                    bestTs = double(ts) / 10000000.0;
+                    double curTarget = targetSec_.load();
+                    if (bestTs >= curTarget - 0.012) break;
                 }
             }
-            if (lastSample) {
-                copySample(lastSample);
-                lastSample->Release();
-                decodedSec = lastTs;
+            if (bestSample) {
+                copySample(bestSample);
+                bestSample->Release();
+                decodedSec = bestTs;
             } else {
-                std::this_thread::sleep_for(std::chrono::milliseconds(15));
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
         }
     }
@@ -215,7 +229,8 @@ ID3D11ShaderResourceView* VideoPlayer::updateAndGetTexture(ID3D11Device* dev, ID
         desc.Height = UINT(frameH_);
         desc.MipLevels = 1;
         desc.ArraySize = 1;
-        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        // B8G8R8X8 treats alpha as 1.0 in hardware -> zero CPU alpha rewrite needed!
+        desc.Format = DXGI_FORMAT_B8G8R8X8_UNORM;
         desc.SampleDesc.Count = 1;
         desc.Usage = D3D11_USAGE_DYNAMIC;
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;

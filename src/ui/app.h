@@ -102,7 +102,12 @@ private:
     void drawBpmEditorPopup();
     void drawShoutOutPopup();
     void drawEventSchedulerPopup();
+    void drawTrackCleanerPopup();
+    void drawPadsEditorPopup();
     void drawKeyboardMap(float width);
+    void startBatchAnalyze(const std::vector<std::string>& paths);
+    void pollBatchAnalyze();
+    void applyMuteRegionsToDeck(int d, const std::string& path);
     void updateAutomix(float dt);
     void updateScheduler(float dt);
     void runScheduledAction(const ScheduledEvent& ev);
@@ -128,7 +133,23 @@ private:
     int bpmEditDeck_ = -1;
     double lastTapSec_ = 0.0;
     Library library_;
-    bool showHistory_ = false;
+    // Browser view mode: 0=Folder, 1=History, 2=Smart:TopRated, 3=Smart:120-130BPM, 4=Playlist(activePlaylist_)
+    int browserMode_ = 0;
+    int activePlaylist_ = 0;
+    char newPlaylistBuf_[64] = "Party Mix";
+
+    // Batch background analyzer
+    std::atomic<bool> batchRunning_{false};
+    std::atomic<int> batchDone_{0}, batchTotal_{0};
+    std::mutex batchMtx_;
+    std::vector<TrackMeta> batchResults_;
+
+    // Track Cleaner & Pads Editor popups
+    std::string cleanerPath_;
+    float cleanStart_ = 10.0f, cleanEnd_ = 12.0f;
+    bool openPadsEditor_ = false;
+    std::array<int, 4> customPadAction_{{0, 1, 2, 3}}; // 0=HotCue1..4, 1=Brake, 2=Slip, 3=Sync, 4=KeyLock, 5=Sampler0..3
+    char customPadLabel_[4][24] = {"CUE 1", "BRAKE", "SLIP", "AIRHORN"};
     float crossfader_ = 0.5f;
     int crossfaderCurve_ = 0;
     float masterGain_ = 0.85f;

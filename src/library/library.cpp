@@ -33,7 +33,9 @@ void Library::load(const std::string& dbPath) {
         std::getline(ss, m.camelot, '\t');
         std::getline(ss, cntS, '\t');
         std::getline(ss, ratS, '\t');
-        std::getline(ss, m.comment);
+        std::getline(ss, m.comment, '\t');
+        std::string mutesS;
+        std::getline(ss, mutesS);
         try {
             if (!bpmS.empty()) m.bpm = std::stod(bpmS);
             if (!fbS.empty())  m.firstBeatSec = std::stod(fbS);
@@ -41,19 +43,75 @@ void Library::load(const std::string& dbPath) {
             if (!cntS.empty()) m.playCount = std::stoi(cntS);
             if (!ratS.empty()) m.rating = std::clamp(std::stoi(ratS), 0, 5);
         } catch (...) {}
+        // Parse muteRegions: "s1-e1;s2-e2"
+        if (!mutesS.empty()) {
+            std::istringstream ms(mutesS);
+            std::string tok;
+            while (std::getline(ms, tok, ';')) {
+                double a = 0, b = 0;
+                if (std::sscanf(tok.c_str(), "%lf-%lf", &a, &b) == 2 && b > a)
+                    m.muteRegions.push_back({a, b});
+            }
+        }
         if (!m.path.empty()) tracks_[m.path] = std::move(m);
     }
+
+    // Load playlists file alongside db
+    playlists_.clear();
+    std::ifstream pin(dbPath_ + ".lists");
+    if (pin) {
+        std::string pline;
+        while (std::getline(pin, pline)) {
+            if (pline.empty()) continue;
+            size_t tab = pline.find('\t');
+            if (tab == std::string::npos) continue;
+            std::string name = pline.substr(0, tab);
+            std::string trk = pline.substr(tab + 1);
+            auto it = std::find_if(playlists_.begin(), playlists_.end(), [&](const Playlist& p) { return p.name == name; });
+            if (it == playlists_.end()) { playlists_.push_back({name, {trk}}); }
+            else if (!trk.empty()) { it->tracks.push_back(trk); }
+        }
+    }
+    if (playlists_.empty()) playlists_.push_back({"Favorites", {}});
 }
 
 void Library::save() const {
     if (dbPath_.empty()) return;
     std::ofstream out(dbPath_, std::ios::trunc);
     if (!out) return;
-    out << "# FreedomDJ Library v1\n";
+    out << "# FreedomDJ Library v2\n";
     for (const auto& [k, m] : tracks_) {
         out << sanitize(m.path) << '\t' << m.bpm << '\t' << m.firstBeatSec << '\t'
             << m.durationSec << '\t' << sanitize(m.key) << '\t' << sanitize(m.camelot) << '\t'
-            << m.playCount << '\t' << m.rating << '\t' << sanitize(m.comment) << '\n';
+            << m.playCount << '\t' << m.rating << '\t' << sanitize(m.comment) << '\t';
+        for (size_t i = 0; i < m.muteRegions.size(); ++i) {
+            if (i > 0) out << ';';
+            out << m.muteRegions[i].startSec << '-' << m.muteRegions[i].endSec;
+        }
+        out << '\n';
+    }
+    std::ofstream pout(dbPath_ + ".lists", std::ios::trunc);
+    if (pout) {
+        for (const auto& pl : playlists_) {
+            if (pl.tracks.empty()) pout << sanitize(pl.name) << "\t\n";
+            for (const auto& t : pl.tracks) pout << sanitize(pl.name) << '\t' << sanitize(t) << '\n';
+        }
+    }
+}
+
+void Library::createPlaylist(const std::string& name) {
+    if (name.empty()) return;
+    for (const auto& p : playlists_) if (p.name == name) return;
+    playlists_.push_back({name, {}});
+    save();
+}
+
+void Library::addToPlaylist(int idx, const std::string& path) {
+    if (idx < 0 || idx >= int(playlists_.size()) || path.empty()) return;
+    auto& ts = playlists_[idx].tracks;
+    if (std::find(ts.begin(), ts.end(), path) == ts.end()) {
+        ts.push_back(path);
+        save();
     }
 }
 

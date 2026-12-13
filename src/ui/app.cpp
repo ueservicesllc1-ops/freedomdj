@@ -271,6 +271,54 @@ void App::startLoadAsync(int deckIdx, const std::string& path) {
     }).detach();
 }
 
+void App::applyMuteRegionsToDeck(int d, const std::string& path) {
+    engine_.deck(d).clearMuteRegions();
+    if (const TrackMeta* m = library_.find(path)) {
+        for (int i = 0; i < int(m->muteRegions.size()) && i < Deck::kMaxMutes; ++i)
+            engine_.deck(d).setMuteRegion(i, m->muteRegions[i].startSec, m->muteRegions[i].endSec);
+    }
+}
+
+void App::startBatchAnalyze(const std::vector<std::string>& paths) {
+    if (paths.empty() || batchRunning_.exchange(true)) return;
+    batchDone_.store(0);
+    batchTotal_.store(int(paths.size()));
+    std::thread([this, paths]() {
+        for (const auto& p : paths) {
+            auto t = loadTrack(p, Engine::kSampleRate);
+            if (t) {
+                auto an = analyzeTrack(*t, 512);
+                TrackMeta m;
+                m.path = p;
+                m.bpm = an.bpm;
+                m.firstBeatSec = an.firstBeatSec;
+                m.durationSec = t->seconds();
+                m.key = an.key;
+                m.camelot = an.camelot;
+                std::lock_guard<std::mutex> lk(batchMtx_);
+                batchResults_.push_back(std::move(m));
+            }
+            batchDone_.fetch_add(1);
+        }
+        batchRunning_.store(false);
+    }).detach();
+}
+
+void App::pollBatchAnalyze() {
+    std::vector<TrackMeta> ready;
+    {
+        std::lock_guard<std::mutex> lk(batchMtx_);
+        if (batchResults_.empty()) return;
+        ready.swap(batchResults_);
+    }
+    for (const auto& r : ready) {
+        auto& m = library_.upsert(r.path);
+        m.bpm = r.bpm; m.firstBeatSec = r.firstBeatSec; m.durationSec = r.durationSec;
+        if (!r.key.empty()) { m.key = r.key; m.camelot = r.camelot; }
+    }
+    library_.save();
+}
+
 void App::pollPendingLoads() {
     std::vector<PendingLoad> ready;
     {
@@ -304,6 +352,7 @@ void App::pollPendingLoads() {
         meta.durationSec = engine_.deck(r.deck).durationSeconds();
         if (!ui.analysis.key.empty()) { meta.key = ui.analysis.key; meta.camelot = ui.analysis.camelot; }
         library_.recordPlayed(r.path);
+        applyMuteRegionsToDeck(r.deck, r.path);
 
         if (isVideoExt(r.path)) {
             videos_[r.deck].open(r.path);
@@ -548,6 +597,7 @@ void App::generateShoutOutAsync(bool playAfter, bool pflOnly) {
 
 void App::render(float width, float height) {
     pollPendingLoads();
+    pollBatchAnalyze();
     handleShortcuts();
     float dt = ImGui::GetIO().DeltaTime;
     updateAutomix(dt);
@@ -594,6 +644,8 @@ void App::render(float width, float height) {
     drawBpmEditorPopup();
     drawShoutOutPopup();
     drawEventSchedulerPopup();
+    drawTrackCleanerPopup();
+    drawPadsEditorPopup();
 
     if (showVideoOut_) {
         ImGui::SetNextWindowSize(ImVec2(800, 460), ImGuiCond_FirstUseEver);
@@ -949,8 +1001,10 @@ void App::drawDeck(int d, float width, float height) {
     ImGui::SetCursorScreenPos(ImVec2(xPad, bodyTop));
     ImGui::BeginGroup();
     {
-        // PADS header + mode tabs
+        // PADS header + EDIT button + mode tabs
         ImGui::TextDisabled("PADS");
+        ImGui::SameLine(padColW - 36.0f);
+        if (ImGui::SmallButton("EDIT")) openPadsEditor_ = true;
         const char* pModes[] = {"HOTCUE", "ROLLS", "LOOPS", "SAMPLER"};
         float tabW = (padColW - 12.0f) / 4.0f;
         for (int m = 0; m < 4; ++m) {
@@ -1314,7 +1368,7 @@ void App::drawBrowser(float width, float height) {
     ImGui::BeginChild("SideToolbar", ImVec2(toolW, height), true, ImGuiWindowFlags_NoScrollbar);
     if (ui::HardwareButton("##fback", "<", ImVec2(22, 22), false, kDeckCol[0]) && !folderHistory_.empty()) {
         auto prev = folderHistory_.back(); folderHistory_.pop_back();
-        showHistory_ = false;
+        browserMode_ = 0;
         currentDir_ = prev;
         dirEntries_.clear();
         std::error_code ec;
@@ -1333,8 +1387,8 @@ void App::drawBrowser(float width, float height) {
         char sid[16], slbl[8];
         std::snprintf(sid, sizeof(sid), "##fsc%d", i);
         std::snprintf(slbl, sizeof(slbl), "%d", i + 1);
-        if (ui::HardwareButton(sid, slbl, ImVec2(22, 22), currentDir_ == folderShortcuts_[i], kDeckCol[0])) {
-            showHistory_ = false; scanFolder(folderShortcuts_[i]);
+        if (ui::HardwareButton(sid, slbl, ImVec2(22, 22), browserMode_ == 0 && currentDir_ == folderShortcuts_[i], kDeckCol[0])) {
+            browserMode_ = 0; scanFolder(folderShortcuts_[i]);
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s (right-click: remove)", folderShortcuts_[i].string().c_str());
         if (ImGui::IsItemClicked(1)) { folderShortcuts_.erase(folderShortcuts_.begin() + i); break; }
@@ -1342,14 +1396,14 @@ void App::drawBrowser(float width, float height) {
     ImGui::EndChild();
     ImGui::SameLine();
 
-    // ---- Column 1: Folders Tree ----
+    // ---- Column 1: Folders Tree + Smart Folders + My Lists ----
     ImGui::BeginChild("FoldersPane", ImVec2(col1W, height), true);
     ImGui::TextUnformatted("Local Music");
     ImGui::Separator();
     auto navItem = [&](const char* label, const std::filesystem::path& p, ImVec4 col) {
         ImGui::PushStyleColor(ImGuiCol_Text, col);
-        bool sel = (!showHistory_ && currentDir_ == p);
-        if (ImGui::Selectable(label, sel)) { showHistory_ = false; scanFolder(p); }
+        bool sel = (browserMode_ == 0 && currentDir_ == p);
+        if (ImGui::Selectable(label, sel)) { browserMode_ = 0; scanFolder(p); }
         ImGui::PopStyleColor();
     };
     navItem("  Music", knownDir(FOLDERID_Music, "C:/"), ImVec4(0.30f, 0.78f, 1.0f, 1.f));
@@ -1358,41 +1412,66 @@ void App::drawBrowser(float width, float height) {
     navItem("  Downloads", knownDir(FOLDERID_Downloads, "C:/"), ImVec4(0.82f, 0.85f, 0.90f, 1.f));
     if (std::filesystem::exists("d:/freedomdj/tests/data"))
         navItem("  Test WAVs", "d:/freedomdj/tests/data", ImVec4(1.0f, 0.78f, 0.30f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.92f, 0.60f, 1.f));
-    if (ImGui::Selectable("  History", showHistory_)) showHistory_ = true;
-    ImGui::PopStyleColor();
+
+    ImGui::Spacing();
+    ImGui::TextDisabled("Smart Folders");
+    if (ImGui::Selectable("  History", browserMode_ == 1)) browserMode_ = 1;
+    if (ImGui::Selectable("  Top Rated (4-5*)", browserMode_ == 2)) browserMode_ = 2;
+    if (ImGui::Selectable("  120-130 BPM", browserMode_ == 3)) browserMode_ = 3;
+
+    ImGui::Spacing();
+    ImGui::TextDisabled("My Lists");
+    ImGui::SameLine(col1W - 36);
+    if (ImGui::SmallButton("+##newpl")) ImGui::OpenPopup("NewListPop");
+    if (ImGui::BeginPopup("NewListPop")) {
+        ImGui::SetNextItemWidth(140);
+        ImGui::InputText("##plname", newPlaylistBuf_, sizeof(newPlaylistBuf_));
+        if (ImGui::Button("Create")) { library_.createPlaylist(newPlaylistBuf_); ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
+    for (int i = 0; i < int(library_.playlists().size()); ++i) {
+        std::string lbl = "  " + library_.playlists()[i].name + " (" + std::to_string(library_.playlists()[i].tracks.size()) + ")";
+        if (ImGui::Selectable(lbl.c_str(), browserMode_ == 4 && activePlaylist_ == i)) {
+            browserMode_ = 4; activePlaylist_ = i;
+        }
+    }
 
     ImGui::Spacing();
     ImGui::TextDisabled("Drives");
     for (const auto& drv : drives_) {
         std::string lbl = "  " + drv;
-        if (ImGui::Selectable(lbl.c_str(), !showHistory_ && currentDir_ == std::filesystem::path(drv))) {
-            showHistory_ = false;
-            scanFolder(drv);
+        if (ImGui::Selectable(lbl.c_str(), browserMode_ == 0 && currentDir_ == std::filesystem::path(drv))) {
+            browserMode_ = 0; scanFolder(drv);
         }
     }
     ImGui::EndChild();
 
     ImGui::SameLine();
 
-    // ---- Column 2: Track List (Title | Length | BPM | Key | Deck | +) ----
+    // ---- Column 2: Track List + Batch Analyze + Context Menu ----
     ImGui::BeginChild("TrackListPane", ImVec2(col2W, height), true);
-    if (ImGui::SmallButton("Up") && currentDir_.has_parent_path()) { showHistory_ = false; scanFolder(currentDir_.parent_path()); }
+    if (ImGui::SmallButton("Up") && currentDir_.has_parent_path()) { browserMode_ = 0; scanFolder(currentDir_.parent_path()); }
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(col2W * 0.48f);
+    ImGui::SetNextItemWidth(col2W * 0.38f);
     ImGui::InputTextWithHint("##search", "Search tracks...", searchBuf_, sizeof(searchBuf_));
     ImGui::SameLine();
-    ImGui::TextDisabled(showHistory_ ? "History (%d)" : "%d items | %s",
-                        showHistory_ ? int(library_.history().size()) : int(dirEntries_.size()),
-                        currentDir_.filename().string().c_str());
+    if (batchRunning_.load()) {
+        ImGui::TextColored(ImVec4(0.30f, 0.85f, 1.0f, 1.0f), "Analyzing %d/%d...", batchDone_.load(), batchTotal_.load());
+    } else if (browserMode_ == 0 && ImGui::SmallButton("Analyze Folder")) {
+        std::vector<std::string> todo;
+        for (const auto& e : dirEntries_) {
+            if (!e.is_directory() && !library_.find(e.path().string())) todo.push_back(e.path().string());
+        }
+        startBatchAnalyze(todo);
+    }
 
     if (ImGui::BeginTable("TracksTbl", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV)) {
         ImGui::TableSetupColumn("Title", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed, 52.0f);
-        ImGui::TableSetupColumn("BPM", ImGuiTableColumnFlags_WidthFixed, 48.0f);
-        ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthFixed, 38.0f);
-        ImGui::TableSetupColumn("Deck", ImGuiTableColumnFlags_WidthFixed, 56.0f);
-        ImGui::TableSetupColumn("+", ImGuiTableColumnFlags_WidthFixed, 24.0f);
+        ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed, 50.0f);
+        ImGui::TableSetupColumn("BPM", ImGuiTableColumnFlags_WidthFixed, 46.0f);
+        ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthFixed, 36.0f);
+        ImGui::TableSetupColumn("Deck", ImGuiTableColumnFlags_WidthFixed, 54.0f);
+        ImGui::TableSetupColumn("+", ImGuiTableColumnFlags_WidthFixed, 22.0f);
         ImGui::TableHeadersRow();
 
         auto renderRow = [&](int id, const std::filesystem::path& p, bool isDir) -> bool {
@@ -1419,6 +1498,23 @@ void App::drawBrowser(float width, float height) {
                         int target = engine_.deck(0).isPlaying() && !engine_.deck(1).isPlaying() ? 1 : 0;
                         startLoadAsync(target, p.string());
                     }
+                }
+                // Right-click Context Menu (Analyze, Add to List, Track Cleaner, Load)
+                if (ImGui::BeginPopupContextItem("RowCtx")) {
+                    if (ImGui::MenuItem("Load to Deck A")) startLoadAsync(0, p.string());
+                    if (ImGui::MenuItem("Load to Deck B")) startLoadAsync(1, p.string());
+                    if (ImGui::MenuItem("Add to Sidelist")) sidelist_.push_back(p);
+                    if (ImGui::BeginMenu("Add to List")) {
+                        for (int pi = 0; pi < int(library_.playlists().size()); ++pi) {
+                            if (ImGui::MenuItem(library_.playlists()[pi].name.c_str()))
+                                library_.addToPlaylist(pi, p.string());
+                        }
+                        ImGui::EndMenu();
+                    }
+                    ImGui::Separator();
+                    if (ImGui::MenuItem("Analyze BPM & Key")) startBatchAnalyze({p.string()});
+                    if (ImGui::MenuItem("Track Cleaner (Mute/Censor)...")) cleanerPath_ = p.string();
+                    ImGui::EndPopup();
                 }
             }
             const TrackMeta* m = isDir ? nullptr : library_.find(p.string());
@@ -1447,8 +1543,14 @@ void App::drawBrowser(float width, float height) {
         };
 
         int idx = 0;
-        if (showHistory_) {
+        if (browserMode_ == 1) {
             for (const auto& hp : library_.history()) renderRow(idx++, std::filesystem::path(hp), false);
+        } else if (browserMode_ == 2) {
+            for (const auto& [kp, km] : library_.all()) if (km.rating >= 4) renderRow(idx++, std::filesystem::path(kp), false);
+        } else if (browserMode_ == 3) {
+            for (const auto& [kp, km] : library_.all()) if (km.bpm >= 120.0 && km.bpm <= 130.0) renderRow(idx++, std::filesystem::path(kp), false);
+        } else if (browserMode_ == 4 && activePlaylist_ < int(library_.playlists().size())) {
+            for (const auto& tp : library_.playlists()[activePlaylist_].tracks) renderRow(idx++, std::filesystem::path(tp), false);
         } else {
             for (const auto& entry : dirEntries_) {
                 if (renderRow(idx++, entry.path(), entry.is_directory())) break;
@@ -1604,17 +1706,32 @@ void App::drawBrowser(float width, float height) {
 
     ImGui::SameLine();
 
-    // ---- Column 4: Track Info ----
+    // ---- Column 4: Track Info + Pre-Listen Preview Player ----
     ImGui::BeginChild("InfoPane", ImVec2(col4W, height), true);
-    ImGui::TextDisabled("TRACK INFO");
+    ImGui::TextDisabled("FILE INFO / PREVIEW");
     ImGui::Separator();
     if (!selectedFile_.empty()) {
+        // Pre-Listen Preview Player (from browser/fileinfo.html!)
+        bool prevOn = engine_.isAnnouncementPlaying();
+        if (ui::HardwareButton("##prev", prevOn ? "STOP" : "PLAY", ImVec2(48, 22), prevOn, IM_COL32(30, 185, 95, 255))) {
+            if (prevOn) engine_.stopAnnouncement();
+            else        engine_.playAnnouncement(selectedFile_.string(), outputMode_ == 1, 0.8f);
+        }
+        ImGui::SameLine(0, 4);
+        float pDur = float(engine_.announcementDurationSeconds());
+        float pPos = float(engine_.announcementPositionSeconds());
+        ImGui::SetNextItemWidth(col4W - 72);
+        if (pDur > 0 && ImGui::SliderFloat("##pseek", &pPos, 0.0f, pDur, "%.0fs")) {
+            engine_.seekAnnouncementSeconds(pPos);
+        } else if (pDur <= 0) {
+            ImGui::TextDisabled("Pre-listen");
+        }
+
         ImGui::TextWrapped("%s", selectedFile_.filename().string().c_str());
         const TrackMeta* m = library_.find(selectedFile_.string());
         if (m) {
-            ImGui::TextDisabled("BPM: %.2f  Key: %s (%s)", m->bpm, m->key.c_str(), m->camelot.c_str());
-            ImGui::TextDisabled("Length: %s  Plays: %d", formatTime(m->durationSec).c_str(), m->playCount);
-            // Clickable 5-star rating
+            ImGui::TextDisabled("BPM: %.1f  Key: %s (%s)", m->bpm, m->key.c_str(), m->camelot.c_str());
+            ImGui::TextDisabled("Plays: %d  Mutes: %d", m->playCount, int(m->muteRegions.size()));
             for (int s = 1; s <= 5; ++s) {
                 if (s > 1) ImGui::SameLine(0, 2);
                 ImGui::PushStyleColor(ImGuiCol_Text, s <= m->rating ? ImVec4(1.0f, 0.82f, 0.20f, 1.f) : ImVec4(0.35f, 0.38f, 0.44f, 1.f));
@@ -1623,13 +1740,13 @@ void App::drawBrowser(float width, float height) {
                 ImGui::PopStyleColor();
             }
         } else {
-            ImGui::TextDisabled("Format: %s (not analyzed yet)", selectedFile_.extension().string().c_str());
+            ImGui::TextDisabled("Not analyzed (right-click -> Analyze)");
         }
-        ImGui::Spacing();
-        if (ui::HardwareButton("##infA", "LOAD DECK A", ImVec2(col4W - 16, 24), true, kDeckCol[0]))
-            startLoadAsync(0, selectedFile_.string());
         ImGui::Dummy(ImVec2(0, 3));
-        if (ui::HardwareButton("##infB", "LOAD DECK B", ImVec2(col4W - 16, 24), true, kDeckCol[1]))
+        if (ui::HardwareButton("##infA", "LOAD A", ImVec2((col4W - 22) * 0.5f, 22), true, kDeckCol[0]))
+            startLoadAsync(0, selectedFile_.string());
+        ImGui::SameLine(0, 4);
+        if (ui::HardwareButton("##infB", "LOAD B", ImVec2((col4W - 22) * 0.5f, 22), true, kDeckCol[1]))
             startLoadAsync(1, selectedFile_.string());
     } else {
         ImGui::TextDisabled("Select a track in the");
@@ -1643,6 +1760,63 @@ void App::drawBrowser(float width, float height) {
 
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
+}
+
+void App::drawTrackCleanerPopup() {
+    if (!cleanerPath_.empty()) ImGui::OpenPopup("TRACK CLEANER");
+    if (ImGui::BeginPopupModal("TRACK CLEANER", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        auto& m = library_.upsert(cleanerPath_);
+        ImGui::Text("Non-Destructive Track Cleaner: %s", std::filesystem::path(cleanerPath_).filename().string().c_str());
+        ImGui::Separator();
+        ImGui::TextDisabled("Add mute/censor regions (silenced live during playback, original file untouched):");
+        ImGui::SetNextItemWidth(100); ImGui::InputFloat("Start (s)", &cleanStart_, 0, 0, "%.2f");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(100); ImGui::InputFloat("End (s)", &cleanEnd_, 0, 0, "%.2f");
+        ImGui::SameLine();
+        if (ImGui::Button("+ Add Mute") && cleanEnd_ > cleanStart_) {
+            m.muteRegions.push_back({double(cleanStart_), double(cleanEnd_)});
+            library_.save();
+            for (int d = 0; d < 2; ++d) if (decks_[d].path == cleanerPath_) applyMuteRegionsToDeck(d, cleanerPath_);
+        }
+        ImGui::Separator();
+        for (int i = 0; i < int(m.muteRegions.size()); ++i) {
+            ImGui::PushID(1100 + i);
+            ImGui::Text("Mute #%d: %.2fs -> %.2fs", i + 1, m.muteRegions[i].startSec, m.muteRegions[i].endSec);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Remove")) {
+                m.muteRegions.erase(m.muteRegions.begin() + i);
+                library_.save();
+                for (int d = 0; d < 2; ++d) if (decks_[d].path == cleanerPath_) applyMuteRegionsToDeck(d, cleanerPath_);
+                ImGui::PopID();
+                break;
+            }
+            ImGui::PopID();
+        }
+        ImGui::Spacing();
+        if (ImGui::Button("Close", ImVec2(100, 28))) { cleanerPath_.clear(); ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
+}
+
+void App::drawPadsEditorPopup() {
+    if (openPadsEditor_) { ImGui::OpenPopup("PADS EDITOR"); openPadsEditor_ = false; }
+    if (ImGui::BeginPopupModal("PADS EDITOR", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("Customize Deck Performance Pads");
+        ImGui::Separator();
+        const char* acts[] = {"Hot Cue", "Vinyl Brake", "Toggle Slip", "Sync Deck", "Key Lock", "Sampler Trigger"};
+        for (int i = 0; i < 4; ++i) {
+            ImGui::PushID(1200 + i);
+            ImGui::Text("Pad %d:", i + 1);
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(110); ImGui::InputText("Label", customPadLabel_[i], sizeof(customPadLabel_[i]));
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(140); ImGui::Combo("Action", &customPadAction_[i], acts, 6);
+            ImGui::PopID();
+        }
+        ImGui::Spacing();
+        if (ImGui::Button("Done", ImVec2(100, 28))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
 }
 
 void App::drawShoutOutPopup() {

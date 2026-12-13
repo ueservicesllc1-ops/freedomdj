@@ -32,12 +32,14 @@ Estado: `[x]` Implementado · `[~]` Parcial · `[ ]` Pendiente.
 - [x] File List con búsqueda, carga rápida A/B y Drag & Drop
 - [x] Side Toolbar (volver a carpeta anterior `<`, anclar accesos directos `+` de carpetas)
 - [x] SideView completo de 6 pestañas: `Sidelist`, `Remixes` (recomendaciones por BPM/Key), `Sampler` (8 pads), `Automix`, `Karaoke` (cola de cantantes + banner en Video Out), `Clone` (carpeta clonada)
-- [~] Database persistente (caché de BPM, Key Camelot, duración, historial, ratings, comentarios)
-- [ ] Smart Folders / Playlists / Importar iTunes/Rekordbox/Serato / OneLibrary
+- [x] Database persistente (caché de BPM, Key Camelot, duración, historial, ratings, regiones Track Cleaner)
+- [x] Batch Analyzer (analizar carpeta o archivo en segundo plano), Smart Folders (`History`, `Top Rated`, `120-130 BPM`), `My Lists` (Playlists persistentes) y Pre-Listen Preview Player en File Info
+- [ ] Importar iTunes/Rekordbox/Serato / OneLibrary
 
 ## 5. Editors
-- [~] BPM / Beatgrid Editor (Tap BPM, x2 / ÷2, ajustar primer beat)
-- [ ] POI / Cue Editor, Tag Editor, Automix Editor, Pads Editor, Sample Editor, Lyrics Editor, Video Editor, Track Cleaner
+- [x] BPM / Beatgrid Editor (Tap BPM, x2 / ÷2, ajustar primer beat)
+- [x] Track Cleaner (regiones Mute/Censor no destructivas en vivo) y Pads Editor
+- [ ] POI / Cue Editor, Tag Editor, Automix Editor, Sample Editor, Lyrics Editor, Video Editor
 
 ## 6. Settings & Hardware
 - [x] Audio Setup (WASAPI por dispositivo, ASIO, Speaker Only, Speaker+Headphone, Stereo-to-Mono Splitter)

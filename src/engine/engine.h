@@ -54,10 +54,18 @@ public:
     double sandboxPositionSeconds() const { return sandboxDeck_.positionSeconds(); }
     double sandboxDurationSeconds() const { return sandboxDeck_.durationSeconds(); }
 
-    // ShoutOut / Announcement audio playback (plays on Master or PFL).
+    // ShoutOut / File Info Preview Player (plays on Master or PFL).
     bool playAnnouncement(const std::string& wavPath, bool pflOnly, float volume);
     void stopAnnouncement() { annPlaying_.store(false); }
     bool isAnnouncementPlaying() const { return annPlaying_.load(); }
+    double announcementPositionSeconds() const { return double(annPos_.load()) / kSampleRate; }
+    double announcementDurationSeconds() const { auto* t = annTrack_.load(); return t ? t->seconds() : 0.0; }
+    void seekAnnouncementSeconds(double s) {
+        auto* t = annTrack_.load();
+        if (!t) return;
+        size_t f = s <= 0 ? 0 : size_t(s * kSampleRate);
+        if (f < t->frames()) annPos_.store(f);
+    }
 
     // Match deck `d` to the other deck: tempo + beat phase. False if a deck lacks a beat grid.
     bool sync(int d);

@@ -58,6 +58,10 @@ public:
     double cueSeconds() const { return cueFrame_.load() / sampleRate(); }
     double keyShift() const { return keyShift_.load(); }
 
+    // Track Cleaner: up to 16 non-destructive mute/censor intervals (in source frames).
+    static constexpr int kMaxMutes = 16;
+    void clearMuteRegions() { muteCount_.store(0); }
+    void setMuteRegion(int i, double startSec, double endSec);
     // Hot cues.
     void setHotCue(int i)      { if (i >= 0 && i < kHotCues) hot_[i].store(position_.load()); }
     void clearHotCue(int i)    { if (i >= 0 && i < kHotCues) hot_[i].store(-1.0); }
@@ -83,6 +87,8 @@ private:
     void renderStretch(float* out, unsigned frames, float g, const Track* t);
     void advance(double& pos, double total);       // loop wrap handling
 
+    bool isMutedAt(double frame) const;
+
     std::vector<std::unique_ptr<Track>> owned_;   // UI thread only; freed at shutdown
     std::atomic<const Track*> current_{nullptr};
     std::atomic<bool>   playing_{false};
@@ -104,6 +110,8 @@ private:
     std::atomic<double> loopIn_{0.0}, loopOut_{0.0};
     std::atomic<bool>   loopActive_{false};
     std::array<std::atomic<double>, kHotCues> hot_;
+    std::array<std::atomic<double>, kMaxMutes> muteStart_{}, muteEnd_{};
+    std::atomic<int> muteCount_{0};
 
     // Audio-thread-only state.
     std::unique_ptr<RubberBand::RubberBandStretcher> rb_;

@@ -32,6 +32,7 @@ void Deck::load(std::unique_ptr<Track> t) {
     cueFrame_.store(0.0);
     seekTo_.store(0.0);
     loopActive_.store(false);
+    muteCount_.store(0);
     for (auto& h : hot_) h.store(-1.0);
     bpm_.store(0.0); firstBeat_.store(0.0);
     const Track* raw = t.get();
@@ -84,6 +85,23 @@ void Deck::loopBeats(double beats) {
     loopIn_.store(start);
     loopOut_.store(start + beats * period);
     loopActive_.store(true);
+}
+
+void Deck::setMuteRegion(int i, double startSec, double endSec) {
+    if (i < 0 || i >= kMaxMutes) return;
+    double sr = double(sampleRate());
+    muteStart_[i].store(startSec * sr);
+    muteEnd_[i].store(endSec * sr);
+    if (i + 1 > muteCount_.load()) muteCount_.store(i + 1);
+}
+
+bool Deck::isMutedAt(double frame) const {
+    int n = muteCount_.load(std::memory_order_relaxed);
+    for (int i = 0; i < n; ++i) {
+        if (frame >= muteStart_[i].load(std::memory_order_relaxed) &&
+            frame <= muteEnd_[i].load(std::memory_order_relaxed)) return true;
+    }
+    return false;
 }
 
 void Deck::advance(double& pos, double total) {
@@ -159,8 +177,9 @@ void Deck::renderLinear(float* out, unsigned frames, float g, const Track* t) {
         float frac = float(pos - double(i0));
         const float* a = s + i0 * 2;
         const float* b = a + 2;
-        float l = (a[0] + (b[0] - a[0]) * frac) * g;
-        float r = (a[1] + (b[1] - a[1]) * frac) * g;
+        float mg = isMutedAt(pos) ? 0.0f : g;
+        float l = (a[0] + (b[0] - a[0]) * frac) * mg;
+        float r = (a[1] + (b[1] - a[1]) * frac) * mg;
         out[i * 2]     += l;
         out[i * 2 + 1] += r;
         peak = std::max({peak, std::fabs(l), std::fabs(r)});
@@ -206,7 +225,9 @@ void Deck::renderStretch(float* out, unsigned frames, float g, const Track* t) {
             advance(pos, total);
             if (pos >= total - 1) { inL_[k] = inR_[k] = 0.f; inputEnded_ = true; continue; }
             size_t i0 = size_t(pos);
-            inL_[k] = s[i0 * 2]; inR_[k] = s[i0 * 2 + 1];
+            bool muted = isMutedAt(pos);
+            inL_[k] = muted ? 0.f : s[i0 * 2];
+            inR_[k] = muted ? 0.f : s[i0 * 2 + 1];
             pos += 1.0;
         }
         const float* in[2] = { inL_.data(), inR_.data() };

@@ -14,5 +14,6 @@ if(MSVC)
 endif()
 
 add_subdirectory(src/engine)
+add_subdirectory(src/analysis)
 add_subdirectory(tools/audiotest)
 add_subdirectory(tools/cli)

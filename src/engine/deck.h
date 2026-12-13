@@ -28,6 +28,7 @@ public:
     bool   isPlaying() const { return playing_.load(); }
     double rate() const { return rate_.load(); }
     float  peakLevel() const { return peak_.load(); }
+    const Track* track() const { return current_.load(); }
 
     // --- Audio thread: adds this deck's output * mixGain into out (interleaved stereo). ---
     void render(float* out, unsigned frames, float mixGain);

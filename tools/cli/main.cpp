@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "engine/engine.h"
+#include "analysis/analyzer.h"
 
 static int deckIndex(const std::string& s) { return (s == "a" || s == "A" || s == "1") ? 0 : 1; }
 
@@ -43,6 +44,12 @@ int main() {
             auto t = fdj::loadTrack(path, fdj::Engine::kSampleRate);
             if (!t) std::cout << "Cannot load: " << path << "\n";
             else { std::cout << "Loaded " << std::fixed << std::setprecision(1) << t->seconds() << " s\n"; deck.load(std::move(t)); }
+        }
+        else if (cmd == "analyze") {
+            if (!deck.track()) { std::cout << "No track\n"; continue; }
+            auto an = fdj::analyzeTrack(*deck.track());
+            std::cout << std::fixed << std::setprecision(2) << "BPM " << an.bpm << "  first beat " << an.firstBeatSec
+                      << " s  confidence " << an.confidence << "\n";
         }
         else if (cmd == "play")   deck.play();
         else if (cmd == "pause")  deck.pause();

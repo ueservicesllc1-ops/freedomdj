@@ -30,7 +30,11 @@ struct DeckUiState {
     float fader = 1.0f;
     bool pfl = false;
 
-    // Deck controls
+    // Deck controls & FX
+    float flanger = 0.0f;
+    float echo = 0.0f;
+    float reverb = 0.0f;
+    float cutFx = 0.0f;
     float pitchPct = 0.0f;     // -16..+16
     float pitchRange = 16.0f;
     float keyShift = 0.0f;     // -12..+12 semitones
@@ -73,6 +77,9 @@ private:
     void drawCenterMixer(float width, float height);
     void drawBrowser(float width, float height);
     void drawSettingsPopup();
+    void drawKeyboardMap(float width);
+    void updateAutomix(float dt);
+    void triggerAutomixNow();
     void handleShortcuts();
 
     Engine engine_;
@@ -99,14 +106,28 @@ private:
     std::vector<DeviceInfo> wasapiOutputs_;
     std::vector<std::string> asioDrivers_;
     std::vector<std::string> midiControllers_;
-    int settingsTab_ = 0;      // 0=AUDIO, 1=INTERFACE, 2=CONTROLLERS, 3=OPTIONS
-    int outputMode_ = 0;       // 0=Speaker Only, 1=Speaker+Headphone, 2=Separate Decks
-    int hardwareMode_ = 0;     // 0=Computer Audio (WASAPI), 1=USB Soundcard (ASIO), 2=Stereo-to-Mono Splitter
-    int selectedDevice_ = 0;   // index into combined [WASAPI..., ASIO...] list
-    int bufferSizeIdx_ = 2;    // 0=64, 1=128, 2=256, 3=512
+    int settingsTab_ = 0;      // 0=AUDIO, 1=INTERFACE, 2=CONTROLLERS, 3=OPTIONS, 4=EXTENSIONS, 5=BROADCAST, 6=RECORD
+    int ctrlSubTab_ = 0;       // 0=Keyboard, 1=MIDI Controllers
+    int bcastMode_ = 1;        // 0=Video, 1=Audio, 2=Radio Server, 3=Podcasts
+    int outputMode_ = 0;
+    int hardwareMode_ = 0;
+    int selectedDevice_ = 0;
+    int bufferSizeIdx_ = 2;
     std::string audioStatus_ = "Audio stopped";
     bool audioOk_ = false;
     bool openSettings_ = false;
+
+    // Recorder + Broadcast + Options UI state
+    char recordPath_[260] = "d:/freedomdj/recordings/session_01.wav";
+    char optSearch_[64] = {};
+    float samplerGain_ = 0.75f;
+
+    // Automix state
+    bool automixOn_ = false;
+    bool automixFading_ = false;
+    int automixFromDeck_ = 0;
+    float automixFadeSec_ = 6.0f;
+    float automixElapsed_ = 0.0f;
 
     // Background loader
     std::mutex loadMtx_;

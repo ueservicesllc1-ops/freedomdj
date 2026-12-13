@@ -14,6 +14,7 @@ if(MSVC)
 endif()
 
 add_subdirectory(src/dsp)
+add_subdirectory(src/fx)
 add_subdirectory(src/engine)
 add_subdirectory(src/analysis)
 add_subdirectory(src/video)

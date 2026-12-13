@@ -6,9 +6,12 @@
 
 #include "dsp/channel_strip.h"
 #include "dsp/limiter.h"
+#include "fx/fx_rack.h"
 #include "engine/audio_device.h"
 #include "engine/asio_device.h"
 #include "engine/deck.h"
+#include "engine/recorder.h"
+#include "engine/sampler.h"
 
 namespace fdj {
 
@@ -32,6 +35,9 @@ public:
 
     Deck& deck(int i) { return decks_[i]; }
     ChannelStrip& strip(int i) { return strips_[i]; }
+    FxRack& fx(int i) { return fx_[i]; }
+    Sampler& sampler() { return sampler_; }
+    SessionRecorder& recorder() { return recorder_; }
 
     void setCrossfader(float x) { crossfader_.store(x); }   // 0 = deck A, 1 = deck B
     void setCrossfaderCurve(CrossfaderCurve c) { curve_.store(int(c)); }
@@ -57,6 +63,9 @@ private:
     AsioDevice asio_;
     std::array<Deck, kDecks> decks_;
     std::array<ChannelStrip, kDecks> strips_;
+    std::array<FxRack, kDecks> fx_;
+    Sampler sampler_;
+    SessionRecorder recorder_;
     Limiter limiter_;
     std::array<std::vector<float>, kDecks> bufs_;
     std::vector<float> cueBuf_;

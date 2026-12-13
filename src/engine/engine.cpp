@@ -10,8 +10,10 @@ namespace fdj {
 Engine::Engine() {
     for (int i = 0; i < kDecks; ++i) {
         strips_[i].init(kSampleRate);
+        fx_[i].init(kSampleRate);
         bufs_[i].assign(size_t(kMaxBlock) * 2, 0.f);
     }
+    sampler_.init(kSampleRate);
     cueBuf_.assign(size_t(kMaxBlock) * 2, 0.f);
     splitPhonesBuf_.assign(size_t(kMaxBlock) * 2, 0.f);
     limiter_.init(kSampleRate);
@@ -98,6 +100,8 @@ void Engine::renderChunk(float* master, float* phones, unsigned frames) {
         std::memset(b, 0, sizeof(float) * frames * 2);
         decks_[d].render(b, frames, 1.0f);
         strips_[d].process(b, frames);
+        fx_[d].setBpm(decks_[d].bpm() * decks_[d].rate());
+        fx_[d].process(b, frames);
 
         if (phones && strips_[d].cue()) {           // PFL: post-EQ, pre-fader
             anyCue = true;
@@ -114,9 +118,12 @@ void Engine::renderChunk(float* master, float* phones, unsigned frames) {
         lastGain_[d] = target;
     }
 
+    sampler_.render(master, frames);
+
     const float m = master_.load();
     for (unsigned i = 0; i < frames * 2; ++i) master[i] *= m;
     limiterGr_.store(limiter_.process(master, frames));
+    recorder_.push(master, frames);
     float peak = 0.f;
     for (unsigned i = 0; i < frames * 2; ++i) peak = std::max(peak, std::fabs(master[i]));
     masterPeak_.store(peak);

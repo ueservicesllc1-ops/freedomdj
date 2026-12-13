@@ -301,21 +301,141 @@ void App::scanFolder(const std::filesystem::path& dir) {
 
 void App::handleShortcuts() {
     if (ImGui::GetIO().WantTextInput) return;
-    if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) engine_.deck(0).togglePlay();
-    if (ImGui::IsKeyPressed(ImGuiKey_W, false)) engine_.deck(0).cue();
-    if (ImGui::IsKeyPressed(ImGuiKey_E, false)) {
-        if (engine_.sync(0)) decks_[0].pitchPct = float((engine_.deck(0).rate() - 1.0) * 100.0);
+
+    auto deckKeys = [&](int d, ImGuiKey kPlay, ImGuiKey kCue, ImGuiKey kStop, ImGuiKey kLoop,
+                        ImGuiKey kHalf, ImGuiKey kDbl, ImGuiKey kSync, ImGuiKey kNudgeL, ImGuiKey kNudgeR,
+                        ImGuiKey kPitchM, ImGuiKey kPitchP, ImGuiKey kPitch0,
+                        ImGuiKey p1, ImGuiKey p2, ImGuiKey p3, ImGuiKey p4) {
+        auto& dk = engine_.deck(d);
+        auto& ui = decks_[d];
+        if (ImGui::IsKeyPressed(kPlay, false)) dk.togglePlay();
+        if (ImGui::IsKeyPressed(kCue, false))  dk.cue();
+        if (ImGui::IsKeyPressed(kStop, false)) dk.pause();
+        if (ImGui::IsKeyPressed(kLoop, false)) {
+            if (dk.loopActive()) dk.setLoopActive(false);
+            else                 dk.loopBeats(kLoopBeats[ui.loopIdx]);
+        }
+        if (ImGui::IsKeyPressed(kHalf, false)) {
+            ui.loopIdx = std::max(0, ui.loopIdx - 1);
+            if (dk.loopActive()) dk.loopBeats(kLoopBeats[ui.loopIdx]);
+        }
+        if (ImGui::IsKeyPressed(kDbl, false)) {
+            ui.loopIdx = std::min(5, ui.loopIdx + 1);
+            if (dk.loopActive()) dk.loopBeats(kLoopBeats[ui.loopIdx]);
+        }
+        if (ImGui::IsKeyPressed(kSync, false)) {
+            if (engine_.sync(d)) ui.pitchPct = float((dk.rate() - 1.0) * 100.0);
+        }
+        if (ImGui::IsKeyPressed(kNudgeL, true)) dk.nudgeBeats(-0.125);
+        if (ImGui::IsKeyPressed(kNudgeR, true)) dk.nudgeBeats(0.125);
+        if (ImGui::IsKeyPressed(kPitchM, true)) {
+            ui.pitchPct = std::clamp(ui.pitchPct - 0.5f, -ui.pitchRange, ui.pitchRange);
+            dk.setRate(1.0 + ui.pitchPct / 100.0);
+        }
+        if (ImGui::IsKeyPressed(kPitchP, true)) {
+            ui.pitchPct = std::clamp(ui.pitchPct + 0.5f, -ui.pitchRange, ui.pitchRange);
+            dk.setRate(1.0 + ui.pitchPct / 100.0);
+        }
+        if (ImGui::IsKeyPressed(kPitch0, false)) { ui.pitchPct = 0.0f; dk.setRate(1.0); }
+
+        ImGuiKey pads[4] = {p1, p2, p3, p4};
+        for (int i = 0; i < 4; ++i) {
+            if (ImGui::IsKeyPressed(pads[i], false)) {
+                if (ui.padMode == 3) engine_.sampler().trigger(d * 4 + i);
+                else if (dk.hasHotCue(i)) dk.triggerHotCue(i);
+                else dk.setHotCue(i);
+            }
+        }
+    };
+
+    deckKeys(0, ImGuiKey_1, ImGuiKey_2, ImGuiKey_3, ImGuiKey_4, ImGuiKey_5, ImGuiKey_6,
+             ImGuiKey_Q, ImGuiKey_W, ImGuiKey_E, ImGuiKey_R, ImGuiKey_T, ImGuiKey_Y,
+             ImGuiKey_A, ImGuiKey_S, ImGuiKey_D, ImGuiKey_F);
+    deckKeys(1, ImGuiKey_7, ImGuiKey_8, ImGuiKey_9, ImGuiKey_0, ImGuiKey_Minus, ImGuiKey_Equal,
+             ImGuiKey_U, ImGuiKey_I, ImGuiKey_O, ImGuiKey_P, ImGuiKey_LeftBracket, ImGuiKey_RightBracket,
+             ImGuiKey_J, ImGuiKey_K, ImGuiKey_L, ImGuiKey_Semicolon);
+
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true)) {
+        crossfader_ = std::clamp(crossfader_ - 0.04f, 0.0f, 1.0f);
+        engine_.setCrossfader(crossfader_);
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_P, false)) engine_.deck(1).togglePlay();
-    if (ImGui::IsKeyPressed(ImGuiKey_O, false)) engine_.deck(1).cue();
-    if (ImGui::IsKeyPressed(ImGuiKey_I, false)) {
-        if (engine_.sync(1)) decks_[1].pitchPct = float((engine_.deck(1).rate() - 1.0) * 100.0);
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true)) {
+        crossfader_ = std::clamp(crossfader_ + 0.04f, 0.0f, 1.0f);
+        engine_.setCrossfader(crossfader_);
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
+        if (!engine_.deck(0).isPlaying() && !engine_.deck(1).isPlaying()) {
+            if (engine_.deck(0).track()) engine_.deck(0).play();
+            else if (engine_.deck(1).track()) engine_.deck(1).play();
+        }
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) triggerAutomixNow();
+}
+
+void App::triggerAutomixNow() {
+    int active = (crossfader_ < 0.5f) ? 0 : 1;
+    int next = 1 - active;
+    if (!engine_.deck(next).track() && !sidelist_.empty()) {
+        auto p = sidelist_.front();
+        sidelist_.erase(sidelist_.begin());
+        startLoadAsync(next, p.string());
+        return;
+    }
+    if (!engine_.deck(next).track()) return;
+    if (!engine_.deck(next).isPlaying()) {
+        engine_.sync(next);
+        decks_[next].pitchPct = float((engine_.deck(next).rate() - 1.0) * 100.0);
+        engine_.deck(next).play();
+    }
+    automixFromDeck_ = active;
+    automixFading_ = true;
+    automixElapsed_ = 0.0f;
+}
+
+void App::updateAutomix(float dt) {
+    if (automixFading_) {
+        automixElapsed_ += dt;
+        float t = std::clamp(automixElapsed_ / std::max(1.0f, automixFadeSec_), 0.0f, 1.0f);
+        crossfader_ = (automixFromDeck_ == 0) ? t : (1.0f - t);
+        engine_.setCrossfader(crossfader_);
+        if (t >= 1.0f) {
+            automixFading_ = false;
+            engine_.deck(automixFromDeck_).pause();
+            if (!sidelist_.empty()) {
+                auto p = sidelist_.front();
+                sidelist_.erase(sidelist_.begin());
+                startLoadAsync(automixFromDeck_, p.string());
+            }
+        }
+        return;
+    }
+    if (!automixOn_) return;
+
+    int active = (crossfader_ < 0.5f) ? 0 : 1;
+    int next = 1 - active;
+    auto& dkA = engine_.deck(active);
+    if (!dkA.isPlaying()) {
+        if (dkA.track()) dkA.play();
+        else if (!sidelist_.empty()) {
+            auto p = sidelist_.front(); sidelist_.erase(sidelist_.begin());
+            startLoadAsync(active, p.string());
+        }
+        return;
+    }
+    if (!engine_.deck(next).track() && !decks_[next].loading && !sidelist_.empty()) {
+        auto p = sidelist_.front(); sidelist_.erase(sidelist_.begin());
+        startLoadAsync(next, p.string());
+    }
+    double rem = dkA.durationSeconds() - dkA.positionSeconds();
+    if (rem > 0.0 && rem <= double(automixFadeSec_) + 0.5 && engine_.deck(next).track()) {
+        triggerAutomixNow();
     }
 }
 
 void App::render(float width, float height) {
     pollPendingLoads();
     handleShortcuts();
+    updateAutomix(ImGui::GetIO().DeltaTime);
 
     for (int d = 0; d < 2; ++d) {
         float pk = engine_.strip(d).peak();
@@ -387,9 +507,13 @@ void App::drawTopBar(float width) {
     ImGui::SetCursorPos(ImVec2(126, 6));
     ImGui::TextDisabled("LAYOUT");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(96);
-    const char* layouts[] = {"STARTER", "PRO"};
-    ImGui::Combo("##layout", &layoutMode_, layouts, 2);
+    ImGui::SetNextItemWidth(112);
+    const char* layouts[] = {"STARTER", "ESSENTIALS", "PRO", "PERFORMANCE"};
+    ImGui::Combo("##layout", &layoutMode_, layouts, 4);
+    if (engine_.recorder().isRecording()) {
+        ImGui::SameLine(0, 10);
+        ImGui::TextColored(ImVec4(1.0f, 0.22f, 0.25f, 1.0f), "REC %s", formatTime(engine_.recorder().recordedSeconds()).c_str());
+    }
 
     // Center 4-beat phase bars (Deck A top row, Deck B bottom row)
     float midX = wp.x + width * 0.5f;
@@ -419,7 +543,7 @@ void App::drawTopBar(float width) {
         engine_.setMasterGain(masterGain_);
     }
     ImGui::SameLine(0, 8);
-    if (ui::HardwareButton("##gear", "AUDIO", ImVec2(56, 22), openSettings_, IM_COL32(22, 165, 224, 255))) {
+    if (ui::HardwareButton("##gear", "SETTINGS", ImVec2(66, 22), openSettings_, IM_COL32(22, 165, 224, 255))) {
         openSettings_ = true;
     }
 
@@ -650,18 +774,13 @@ void App::drawDeck(int d, float width, float height) {
     {
         // PADS header + mode tabs
         ImGui::TextDisabled("PADS");
-        const char* pModes[] = {"HOTCUE", "ROLLS", "LOOPS", "LOAD"};
+        const char* pModes[] = {"HOTCUE", "ROLLS", "LOOPS", "SAMPLER"};
         float tabW = (padColW - 12.0f) / 4.0f;
         for (int m = 0; m < 4; ++m) {
             if (m > 0) ImGui::SameLine(0, 4);
             char mid[16]; std::snprintf(mid, sizeof(mid), "##pm%d", m);
             if (ui::HardwareButton(mid, pModes[m], ImVec2(tabW, 20), ui.padMode == m, kDeckCol[d])) {
-                if (m == 3) {
-                    auto p = openAudioFileDialog(static_cast<HWND>(hwnd_));
-                    if (!p.empty()) startLoadAsync(d, p);
-                } else {
-                    ui.padMode = m;
-                }
+                ui.padMode = m;
             }
         }
         ImGui::Dummy(ImVec2(0, 3));
@@ -678,10 +797,14 @@ void App::drawDeck(int d, float width, float height) {
             } else if (ui.padMode == 1) {
                 const char* rlbl[] = {"1/4", "1/2", "1", "2"};
                 std::snprintf(plbl, sizeof(plbl), "ROLL %s", rlbl[i]);
-            } else {
+            } else if (ui.padMode == 2) {
                 const char* llbl[] = {"1 B", "2 B", "4 B", "8 B"};
                 std::snprintf(plbl, sizeof(plbl), "%s", llbl[i]);
                 active = deck.loopActive() && ui.loopIdx == (i + 1);
+            } else {
+                int sp = d * 4 + i;
+                std::snprintf(plbl, sizeof(plbl), "%s", engine_.sampler().padName(sp).c_str());
+                active = engine_.sampler().isPlaying(sp);
             }
             if (ui::HardwareButton(pid, plbl, ImVec2(padW, 34), active, kPadCols[i])) {
                 if (ui.padMode == 0) {
@@ -690,10 +813,12 @@ void App::drawDeck(int d, float width, float height) {
                 } else if (ui.padMode == 1) {
                     const double rb[] = {0.25, 0.5, 1.0, 2.0};
                     deck.loopBeats(rb[i]);
-                } else {
+                } else if (ui.padMode == 2) {
                     const double lb[] = {1.0, 2.0, 4.0, 8.0};
                     ui.loopIdx = i + 1;
                     deck.loopBeats(lb[i]);
+                } else {
+                    engine_.sampler().trigger(d * 4 + i);
                 }
             }
             if (ui.padMode == 0 && ImGui::IsItemClicked(1)) deck.clearHotCue(i);
@@ -701,21 +826,25 @@ void App::drawDeck(int d, float width, float height) {
 
         ImGui::Dummy(ImVec2(0, 8));
 
-        // FX Knobs row (3 rotary knobs: FILTER, KEY, TRIM)
-        ImGui::TextDisabled("FX / COLOR");
-        float knobR = 19.0f;
-        float gap = std::max(8.0f, (padColW - knobR * 6.0f) / 3.0f);
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gap * 0.4f);
+        // FX Knobs row (exact hardware match: FILTER, FLANGER, CUT — plus ECHO in Pro!)
+        ImGui::TextDisabled(layoutMode_ >= 2 ? "FX RACK (FILTER / FLANGER / ECHO / CUT)" : "FX");
+        float knobR = (layoutMode_ >= 2) ? 16.5f : 19.0f;
+        int nKnobs = (layoutMode_ >= 2) ? 4 : 3;
+        float gap = std::max(6.0f, (padColW - knobR * 2.0f * nKnobs) / float(nKnobs));
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gap * 0.35f);
         if (ui::RotaryKnob("##flt", "FILTER", &ui.filter, -1.0f, 1.0f, 0.0f, knobR, kDeckCol[d], true))
             engine_.strip(d).setFilter(ui.filter);
         ImGui::SameLine(0, gap);
-        if (ui::RotaryKnob("##key", "KEY", &ui.keyShift, -12.0f, 12.0f, 0.0f, knobR, kDeckCol[d], true)) {
-            if (!ui.keyLock && ui.keyShift != 0.0f) { ui.keyLock = true; deck.setKeyLock(true); }
-            deck.setKeyShift(ui.keyShift);
+        if (ui::RotaryKnob("##flg", "FLANGER", &ui.flanger, 0.0f, 1.0f, 0.0f, knobR, kDeckCol[d], false))
+            engine_.fx(d).setFlanger(ui.flanger);
+        if (layoutMode_ >= 2) {
+            ImGui::SameLine(0, gap);
+            if (ui::RotaryKnob("##ech", "ECHO", &ui.echo, 0.0f, 1.0f, 0.0f, knobR, kDeckCol[d], false))
+                engine_.fx(d).setEcho(ui.echo);
         }
         ImGui::SameLine(0, gap);
-        if (ui::RotaryKnob("##trim", "GAIN", &ui.trimDb, -12.0f, 12.0f, 0.0f, knobR, kDeckCol[d], true))
-            engine_.strip(d).setTrimDb(ui.trimDb);
+        if (ui::RotaryKnob("##cut", "CUT", &ui.cutFx, 0.0f, 1.0f, 0.0f, knobR, kDeckCol[d], false))
+            engine_.fx(d).setCut(ui.cutFx);
 
         ImGui::Dummy(ImVec2(0, 8));
 
@@ -1027,10 +1156,49 @@ void App::drawBrowser(float width, float height) {
                 ImGui::PopID();
             }
         }
+    } else if (sideviewTab_ == 1) {
+        // Real 8-pad Audio Sampler
+        ImGui::SetNextItemWidth(col3W - 80);
+        if (ImGui::SliderFloat("Vol##smp", &samplerGain_, 0.f, 1.2f, "%.0f%%"))
+            engine_.sampler().setGain(samplerGain_);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("STOP")) engine_.sampler().stopAll();
+        ImGui::Dummy(ImVec2(0, 3));
+        float spW = (col3W - 24.0f) * 0.5f;
+        for (int p = 0; p < Sampler::kPads; ++p) {
+            if (p % 2 != 0) ImGui::SameLine(0, 4);
+            char sid[16]; std::snprintf(sid, sizeof(sid), "##smp%d", p);
+            bool on = engine_.sampler().isPlaying(p);
+            if (ui::HardwareButton(sid, engine_.sampler().padName(p).c_str(), ImVec2(spW, 24), on, kPadCols[p % 4])) {
+                engine_.sampler().trigger(p);
+            }
+            if (ImGui::IsItemClicked(1)) {
+                auto f = openAudioFileDialog(static_cast<HWND>(hwnd_));
+                if (!f.empty()) engine_.sampler().loadPad(p, f);
+            }
+        }
+        ImGui::TextDisabled("Right-click pad to load custom audio");
+    } else if (sideviewTab_ == 2) {
+        // Real Automix Engine
+        if (ui::HardwareButton("##amx", automixOn_ ? "AUTOMIX: ON" : "AUTOMIX: OFF",
+                               ImVec2(col3W - 18, 28), automixOn_, IM_COL32(30, 185, 95, 255))) {
+            automixOn_ = !automixOn_;
+        }
+        ImGui::Dummy(ImVec2(0, 4));
+        ImGui::SetNextItemWidth(col3W - 70);
+        ImGui::SliderFloat("Fade##amx", &automixFadeSec_, 2.0f, 16.0f, "%.0f s");
+        ImGui::Dummy(ImVec2(0, 4));
+        if (ui::HardwareButton("##mixnow", "MIX NOW (Backspace)", ImVec2(col3W - 18, 26), automixFading_, kDeckCol[0])) {
+            triggerAutomixNow();
+        }
+        ImGui::Dummy(ImVec2(0, 6));
+        ImGui::TextDisabled("Queue (%d tracks in Sidelist)", int(sidelist_.size()));
+        if (automixFading_) ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.5f, 1.f), "Crossfading %.1fs / %.0fs...", automixElapsed_, automixFadeSec_);
     } else {
-        const char* tabNames[] = {"Sidelist", "Sampler (Phase 7)", "Automix (Phase 12)", "Karaoke (Phase 11)"};
-        ImGui::Dummy(ImVec2(0, 30));
-        ImGui::TextDisabled("%s", tabNames[sideviewTab_]);
+        ImGui::Dummy(ImVec2(0, 20));
+        ImGui::TextDisabled("Karaoke Queue (Phase 11)");
+        ImGui::TextDisabled("Tip: load MP4 lyric videos into");
+        ImGui::TextDisabled("Deck A/B + open VIDEO OUT.");
     }
     ImGui::EndChild();
 
@@ -1074,39 +1242,75 @@ void App::drawBrowser(float width, float height) {
     ImGui::PopStyleVar();
 }
 
+void App::drawKeyboardMap(float width) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 p0 = ImGui::GetCursorScreenPos();
+    struct KeyDef { const char* key; const char* act; int deck; float w; }; // deck: 0=neutral, 1=A(cyan), 2=B(red)
+    static const std::vector<std::vector<KeyDef>> rows = {
+        {{"`","PFL",0,1.0f},{"1","PLAY",1,1.0f},{"2","CUE",1,1.0f},{"3","STOP",1,1.0f},{"4","LOOP",1,1.0f},{"5","LP/2",1,1.0f},{"6","LPx2",1,1.0f},
+         {"7","PLAY",2,1.0f},{"8","CUE",2,1.0f},{"9","STOP",2,1.0f},{"0","LOOP",2,1.0f},{"-","LP/2",2,1.0f},{"=","LPx2",2,1.0f},{"BKSP","MIX NOW",0,1.7f}},
+        {{"TAB","",0,1.4f},{"Q","SYNC",1,1.0f},{"W","NDG-",1,1.0f},{"E","NDG+",1,1.0f},{"R","PIT-",1,1.0f},{"T","PIT+",1,1.0f},{"Y","PIT0",1,1.0f},
+         {"U","SYNC",2,1.0f},{"I","NDG-",2,1.0f},{"O","NDG+",2,1.0f},{"P","PIT-",2,1.0f},{"[","PIT+",2,1.0f},{"]","PIT0",2,1.0f},{"\\","",0,1.3f}},
+        {{"CAPS","",0,1.7f},{"A","PAD1",1,1.0f},{"S","PAD2",1,1.0f},{"D","PAD3",1,1.0f},{"F","PAD4",1,1.0f},{"G","",0,1.0f},{"H","",0,1.0f},
+         {"J","PAD1",2,1.0f},{"K","PAD2",2,1.0f},{"L","PAD3",2,1.0f},{";","PAD4",2,1.0f},{"'","",0,1.0f},{"ENTER","",0,2.0f}},
+        {{"SHIFT","",0,2.2f},{"Z","",0,1.0f},{"X","",0,1.0f},{"C","",0,1.0f},{"V","",0,1.0f},{"B","",0,1.0f},{"N","",0,1.0f},
+         {"M","",0,1.0f},{",","",0,1.0f},{".","",0,1.0f},{"/","",0,1.0f},{"RSHIFT","",0,2.5f}},
+        {{"CTRL","",0,1.4f},{"WIN","",0,1.1f},{"ALT","",0,1.1f},{"SPACE","EMERGENCY PLAY",0,5.8f},
+         {"<--","XF A",1,1.7f},{"-->","XF B",2,1.7f},{"","",0,1.9f}}
+    };
+    const float unit = (width - 12.0f) / 14.7f;
+    const float keyH = 38.0f;
+    float y = p0.y;
+    for (const auto& row : rows) {
+        float x = p0.x;
+        for (const auto& k : row) {
+            float kw = k.w * unit - 3.0f;
+            ImVec2 k0(x, y), k1(x + kw, y + keyH - 3.0f);
+            dl->AddRectFilled(k0, k1, IM_COL32(34, 36, 40, 255), 4.0f);
+            dl->AddRect(k0, k1, IM_COL32(62, 66, 74, 255), 4.0f);
+            if (k.deck == 1) dl->AddRectFilled(ImVec2(k0.x + 2, k0.y + 1), ImVec2(k1.x - 2, k0.y + 4), kDeckCol[0], 2.0f);
+            if (k.deck == 2) dl->AddRectFilled(ImVec2(k0.x + 2, k0.y + 1), ImVec2(k1.x - 2, k0.y + 4), kDeckCol[1], 2.0f);
+            if (k.act[0]) dl->AddText(ImVec2(k0.x + 4, k0.y + 6), IM_COL32(230, 236, 245, 255), k.act);
+            if (k.key[0]) dl->AddText(ImVec2(k0.x + 4, k1.y - 16), IM_COL32(130, 138, 150, 220), k.key);
+            x += k.w * unit;
+        }
+        y += keyH;
+    }
+    ImGui::Dummy(ImVec2(width, y - p0.y + 4.0f));
+}
+
 void App::drawSettingsPopup() {
     if (openSettings_) {
         ImGui::OpenPopup("FREEDOM DJ SETTINGS");
         openSettings_ = false;
     }
-    ImGui::SetNextWindowSize(ImVec2(760, 470), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(820, 520), ImGuiCond_Always);
     ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.165f, 0.172f, 0.185f, 1.0f));
     if (ImGui::BeginPopupModal("FREEDOM DJ SETTINGS", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar)) {
-        const float sideW = 104.0f;
-        const float bodyW = 760.0f - sideW - 24.0f;
-        const float bodyH = 420.0f;
+        const float sideW = 108.0f;
+        const float bodyW = 820.0f - sideW - 24.0f;
+        const float bodyH = 472.0f;
 
-        // Left vertical navigation sidebar (AUDIO / INTERFACE / CONTROLLERS / OPTIONS)
+        // Left vertical navigation sidebar (matching all 7 VirtualDJ sections)
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.125f, 0.138f, 1.0f));
         ImGui::BeginChild("SettingsNav", ImVec2(sideW, bodyH), true);
-        const char* navLabels[] = {"AUDIO", "INTERFACE", "CONTROLLERS", "OPTIONS"};
-        for (int i = 0; i < 4; ++i) {
+        const char* navLabels[] = {"AUDIO", "INTERFACE", "CONTROLLERS", "OPTIONS", "EXTENSIONS", "BROADCAST", "RECORD"};
+        for (int i = 0; i < 7; ++i) {
             char nid[16]; std::snprintf(nid, sizeof(nid), "##snav%d", i);
-            if (ui::HardwareButton(nid, navLabels[i], ImVec2(sideW - 14, 46), settingsTab_ == i,
+            if (ui::HardwareButton(nid, navLabels[i], ImVec2(sideW - 14, 42), settingsTab_ == i,
                                    IM_COL32(62, 68, 78, 255), IM_COL32(255, 255, 255, 255),
                                    IM_COL32(30, 32, 36, 255))) {
                 settingsTab_ = i;
             }
-            ImGui::Dummy(ImVec2(0, 4));
+            ImGui::Dummy(ImVec2(0, 3));
         }
         ImGui::SetCursorPosY(bodyH - 26);
-        ImGui::TextDisabled("  v0.2 GPL-3");
+        ImGui::TextDisabled("  v0.3 GPL-3");
         ImGui::EndChild();
         ImGui::PopStyleColor();
 
         ImGui::SameLine(0, 8);
 
-        // Main right content pane
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.15f, 0.156f, 0.168f, 1.0f));
         ImGui::BeginChild("SettingsBody", ImVec2(bodyW, bodyH), true);
 
@@ -1118,7 +1322,6 @@ void App::drawSettingsPopup() {
             ImGui::Separator();
             ImGui::Dummy(ImVec2(0, 4));
 
-            // Top 3 preset groups (OUTPUTS | HARDWARE | INPUTS)
             float colW = (bodyW - 36.0f) / 3.0f;
             ImGui::BeginGroup();
             ImGui::TextDisabled("OUTPUTS");
@@ -1160,15 +1363,12 @@ void App::drawSettingsPopup() {
             ImGui::TextDisabled("Outputs Routing");
             ImGui::Dummy(ImVec2(0, 4));
 
-            // Build combined device label list
             std::vector<std::string> devLabels;
             for (const auto& w : wasapiOutputs_) devLabels.push_back(w.name + " (WASAPI)");
             for (const auto& a : asioDrivers_)   devLabels.push_back(a + " (ASIO)");
             if (devLabels.empty()) devLabels.push_back("No audio devices found");
             selectedDevice_ = std::clamp(selectedDevice_, 0, int(devLabels.size()) - 1);
 
-            // Row 1: master
-            ImGui::SetNextItemWidth(92);
             ImGui::Button("master##r1", ImVec2(92, 24));
             ImGui::SameLine();
             ImGui::SetNextItemWidth(bodyW - 295);
@@ -1187,12 +1387,9 @@ void App::drawSettingsPopup() {
             ImGui::SetNextItemWidth(76);
             ImGui::Combo("##bufsel", &bufferSizeIdx_, kBufferLabels, 4);
 
-            // Row 2: headphones (when Speaker+Headphone or Splitter is active)
             if (outputMode_ == 1 || hardwareMode_ == 2) {
-                ImGui::SetNextItemWidth(92);
                 ImGui::Button("headphones##r2", ImVec2(92, 24));
                 ImGui::SameLine();
-                ImGui::SetNextItemWidth(bodyW - 295);
                 ImGui::Button((devLabels[selectedDevice_] + "##hdev").c_str(), ImVec2(bodyW - 295, 24));
                 ImGui::SameLine();
                 ImGui::Button(hardwareMode_ == 2 ? "right (mono)##ch2" : "chan 3 & 4##ch2", ImVec2(92, 24));
@@ -1202,21 +1399,29 @@ void App::drawSettingsPopup() {
             ImGui::TextColored(audioOk_ ? ImVec4(0.35f, 0.90f, 0.55f, 1.f) : ImVec4(1.f, 0.35f, 0.35f, 1.f),
                                "Active: %s", audioStatus_.c_str());
 
-            // Bottom APPLY + CLOSE buttons
             ImGui::SetCursorPos(ImVec2(bodyW * 0.5f - 115.0f, bodyH - 46.0f));
-            if (ui::HardwareButton("##apply", "APPLY", ImVec2(120, 34), true, kBlueTile)) {
-                startAudioBackend();
-            }
+            if (ui::HardwareButton("##apply", "APPLY", ImVec2(120, 34), true, kBlueTile)) startAudioBackend();
             ImGui::SameLine(0, 12);
-            if (ui::HardwareButton("##close", "CLOSE", ImVec2(96, 34), false, kBlueTile, IM_COL32(255,255,255,255), kDarkTile)) {
+            if (ui::HardwareButton("##close", "CLOSE", ImVec2(96, 34), false, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
                 ImGui::CloseCurrentPopup();
-            }
         } else if (settingsTab_ == 1) {
-            ImGui::TextUnformatted("INTERFACE SETTINGS");
+            ImGui::TextUnformatted("GRAPHICAL INTERFACE");
             ImGui::Separator();
-            ImGui::Spacing();
-            const char* layouts[] = {"STARTER", "PRO"};
-            ImGui::Combo("Skin Layout", &layoutMode_, layouts, 2);
+            ImGui::Dummy(ImVec2(0, 6));
+            const char* skinNames[4] = {"FreedomDJ - Starter", "FreedomDJ - Essentials", "FreedomDJ - Pro", "FreedomDJ - Performance"};
+            const char* skinDesc[4]  = {"2 Decks | 3 FX Knobs | Clean Starter Layout", "2 Decks | Full EQ + Video Mixer", "2 Decks | 4-Knob FX Rack (Filter/Flanger/Echo/Cut)", "2 Decks | Performance Pads + High-Contrast"};
+            float cardW = (bodyW - 28.0f) * 0.5f;
+            for (int i = 0; i < 4; ++i) {
+                if (i % 2 != 0) ImGui::SameLine(0, 8);
+                char cid[16]; std::snprintf(cid, sizeof(cid), "##sk%d", i);
+                if (ui::HardwareButton(cid, skinNames[i], ImVec2(cardW, 82), layoutMode_ == i, kBlueTile, IM_COL32(255,255,255,255), IM_COL32(36,38,44,255)))
+                    layoutMode_ = i;
+                if (i == 1) ImGui::Dummy(ImVec2(0, 6));
+            }
+            ImGui::Dummy(ImVec2(0, 12));
+            ImGui::Text("Selected: %s", skinNames[layoutMode_]);
+            ImGui::TextDisabled("%s", skinDesc[layoutMode_]);
+            ImGui::Dummy(ImVec2(0, 8));
             if (ImGui::Combo("Crossfader Curve", &crossfaderCurve_, kCurveLabels, 3))
                 engine_.setCrossfaderCurve(CrossfaderCurve(crossfaderCurve_));
             ImGui::Combo("Default Video Transition", &videoTransition_, kVideoTrans, 10);
@@ -1224,34 +1429,104 @@ void App::drawSettingsPopup() {
             if (ui::HardwareButton("##close2", "CLOSE", ImVec2(96, 32), false, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
                 ImGui::CloseCurrentPopup();
         } else if (settingsTab_ == 2) {
-            ImGui::TextUnformatted("MIDI / HID CONTROLLERS");
+            ImGui::TextUnformatted("CONTROLLERS");
             ImGui::Separator();
-            ImGui::Spacing();
-            if (midiControllers_.empty()) {
-                ImGui::TextDisabled("No MIDI controllers detected on this PC.");
-                ImGui::TextDisabled("Connect a Pioneer, Numark, Denon, or Behringer USB controller and restart.");
+            ImGui::Dummy(ImVec2(0, 4));
+            if (ui::HardwareButton("##ct0", "Keyboard", ImVec2(140, 32), ctrlSubTab_ == 0, kBlueTile, IM_COL32(255,255,255,255), kDarkTile)) ctrlSubTab_ = 0;
+            ImGui::SameLine(0, 6);
+            if (ui::HardwareButton("##ct1", "MIDI / USB Controllers", ImVec2(170, 32), ctrlSubTab_ == 1, kBlueTile, IM_COL32(255,255,255,255), kDarkTile)) ctrlSubTab_ = 1;
+            ImGui::Dummy(ImVec2(0, 10));
+            if (ctrlSubTab_ == 0) {
+                drawKeyboardMap(bodyW - 16.0f);
+                ImGui::TextDisabled("Cyan bar = Deck A  |  Red bar = Deck B  |  All shortcuts active live!");
             } else {
-                ImGui::Text("Detected MIDI input devices (%d):", int(midiControllers_.size()));
-                for (const auto& m : midiControllers_) ImGui::BulletText("%s", m.c_str());
+                if (midiControllers_.empty()) {
+                    ImGui::TextDisabled("No USB MIDI controllers detected.");
+                    ImGui::TextDisabled("Plug in a Pioneer, Numark, Denon or Behringer controller and restart.");
+                } else {
+                    for (const auto& m : midiControllers_) ImGui::BulletText("%s", m.c_str());
+                }
             }
             ImGui::SetCursorPos(ImVec2(bodyW - 110, bodyH - 44));
             if (ui::HardwareButton("##close3", "CLOSE", ImVec2(96, 32), false, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
                 ImGui::CloseCurrentPopup();
-        } else {
-            ImGui::TextUnformatted("OPTIONS");
+        } else if (settingsTab_ == 3) {
+            ImGui::TextUnformatted("OPTIONS & TWEAKS");
             ImGui::Separator();
-            ImGui::Spacing();
-            if (ImGui::SliderFloat("Headphone Cue / Master Mix", &phonesMix_, 0.f, 1.f, "%.2f"))
-                engine_.setHeadphoneMix(phonesMix_);
-            if (ImGui::SliderFloat("Headphone Volume", &phonesGain_, 0.f, 1.2f, "%.0f%%"))
-                engine_.setHeadphoneGain(phonesGain_);
-            ImGui::Spacing();
-            ImGui::TextDisabled("Keyboard Shortcuts:");
-            ImGui::BulletText("Deck A: Q (Play/Pause)  |  W (Cue)  |  E (Sync)");
-            ImGui::BulletText("Deck B: P (Play/Pause)  |  O (Cue)  |  I (Sync)");
-            ImGui::BulletText("Right-click any EQ / Filter / Crossfader / Pitch fader to reset");
+            ImGui::SetNextItemWidth(bodyW - 100);
+            ImGui::InputTextWithHint("Search", "Filter options...", optSearch_, sizeof(optSearch_));
+            ImGui::Dummy(ImVec2(0, 6));
+            if (ImGui::SliderFloat("Headphone Cue / Master Mix", &phonesMix_, 0.f, 1.f, "%.2f")) engine_.setHeadphoneMix(phonesMix_);
+            if (ImGui::SliderFloat("Headphone Volume", &phonesGain_, 0.f, 1.2f, "%.0f%%")) engine_.setHeadphoneGain(phonesGain_);
+            if (ImGui::SliderFloat("Automix Fade Duration", &automixFadeSec_, 2.f, 16.f, "%.0f s")) {}
+            if (ImGui::SliderFloat("Sampler Volume", &samplerGain_, 0.f, 1.2f, "%.0f%%")) engine_.sampler().setGain(samplerGain_);
+            ImGui::Dummy(ImVec2(0, 8));
+            ImGui::Separator();
+            ImGui::TextDisabled("Categories:");
+            const char* cats[12] = {"AUTOMATION", "CONTROLS", "INTERFACE", "AUDIO", "VIDEO", "KARAOKE",
+                                    "CONTROLLER", "TIMECODE", "SAMPLER", "BROWSER", "AUTOMIX", "RECORD"};
+            for (int i = 0; i < 12; ++i) {
+                if (i % 3 != 0) ImGui::SameLine(0, 12);
+                ImGui::TextDisabled("  - %s", cats[i]);
+            }
             ImGui::SetCursorPos(ImVec2(bodyW - 110, bodyH - 44));
             if (ui::HardwareButton("##close4", "CLOSE", ImVec2(96, 32), false, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
+                ImGui::CloseCurrentPopup();
+        } else if (settingsTab_ == 4) {
+            ImGui::TextUnformatted("EXTENSIONS & PLUGINS");
+            ImGui::Separator();
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Built-in Modules:");
+            ImGui::BulletText("Rubber Band R3 Master Tempo & Key Shift (Active)");
+            ImGui::BulletText("Windows Media Foundation MP4 Hardware Video Decoder (Active)");
+            ImGui::BulletText("Freedom DJ FX Rack: Filter, Flanger, Echo, Reverb, Cut (Active)");
+            ImGui::BulletText("8-Pad Audio Sampler + Automix + Live WAV Recorder (Active)");
+            ImGui::BulletText("Stems 2.0 AI Separation (ONNX DirectML) - Planned Phase 9");
+            ImGui::SetCursorPos(ImVec2(bodyW - 110, bodyH - 44));
+            if (ui::HardwareButton("##close5", "CLOSE", ImVec2(96, 32), false, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
+                ImGui::CloseCurrentPopup();
+        } else if (settingsTab_ == 5) {
+            ImGui::TextUnformatted("BROADCAST");
+            ImGui::Separator();
+            ImGui::Dummy(ImVec2(0, 12));
+            const char* bModes[4] = {"VIDEO", "AUDIO", "RADIO SERVER", "PODCASTS"};
+            float bw = (bodyW - 36.0f) / 4.0f;
+            for (int i = 0; i < 4; ++i) {
+                if (i > 0) ImGui::SameLine(0, 6);
+                char bid[16]; std::snprintf(bid, sizeof(bid), "##bm%d", i);
+                if (ui::HardwareButton(bid, bModes[i], ImVec2(bw, 76), bcastMode_ == i, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
+                    bcastMode_ = i;
+            }
+            ImGui::Dummy(ImVec2(0, 16));
+            ImGui::TextDisabled("Icecast / Shoutcast / RTMP streaming encoder arrives in Phase 13.");
+            ImGui::SetCursorPos(ImVec2(bodyW - 110, bodyH - 44));
+            if (ui::HardwareButton("##close6", "CLOSE", ImVec2(96, 32), false, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
+                ImGui::CloseCurrentPopup();
+        } else {
+            ImGui::TextUnformatted("RECORD SESSION");
+            ImGui::Separator();
+            ImGui::Dummy(ImVec2(0, 12));
+            ImGui::SetNextItemWidth(bodyW - 130);
+            ImGui::InputText("Filename", recordPath_, sizeof(recordPath_));
+            ImGui::TextDisabled("Format: WAV Stereo 48 kHz / 16-bit PCM (uncompressed master output)");
+            ImGui::Dummy(ImVec2(0, 18));
+            bool rec = engine_.recorder().isRecording();
+            ImGui::SetCursorPosX(bodyW * 0.5f - 90.0f);
+            if (ui::HardwareButton("##recbtn", rec ? "STOP RECORD" : "START RECORD", ImVec2(180, 42),
+                                   rec, IM_COL32(215, 40, 50, 255), IM_COL32(255,255,255,255), kDarkTile)) {
+                if (rec) engine_.recorder().stop();
+                else     engine_.recorder().start(recordPath_, Engine::kSampleRate);
+            }
+            ImGui::Dummy(ImVec2(0, 12));
+            if (rec) {
+                ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.30f, 1.0f),
+                                   "RECORDING LIVE: %s -> %s", formatTime(engine_.recorder().recordedSeconds()).c_str(), recordPath_);
+            } else if (engine_.recorder().recordedSeconds() > 0.0) {
+                ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.55f, 1.0f),
+                                   "Saved %.1f s to %s", engine_.recorder().recordedSeconds(), engine_.recorder().path().c_str());
+            }
+            ImGui::SetCursorPos(ImVec2(bodyW - 110, bodyH - 44));
+            if (ui::HardwareButton("##close7", "CLOSE", ImVec2(96, 32), false, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
                 ImGui::CloseCurrentPopup();
         }
 

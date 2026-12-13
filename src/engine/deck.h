@@ -48,12 +48,17 @@ public:
     void setLoopOut(double sec) { loopOut_.store(sec * sampleRate()); }
     void setLoopActive(bool on) { loopActive_.store(on); }
     void loopBeats(double beats);                 // start a loop of N beats at the current beat
-    bool loopActive() const { return loopActive_.load(); }
+    bool   loopActive() const { return loopActive_.load(); }
+    double loopInSeconds() const { return loopIn_.load() / sampleRate(); }
+    double loopOutSeconds() const { return loopOut_.load() / sampleRate(); }
+    double cueSeconds() const { return cueFrame_.load() / sampleRate(); }
+    double keyShift() const { return keyShift_.load(); }
 
     // Hot cues.
     void setHotCue(int i)      { if (i >= 0 && i < kHotCues) hot_[i].store(position_.load()); }
     void clearHotCue(int i)    { if (i >= 0 && i < kHotCues) hot_[i].store(-1.0); }
     bool hasHotCue(int i) const { return i >= 0 && i < kHotCues && hot_[i].load() >= 0; }
+    double hotCueSeconds(int i) const { return hasHotCue(i) ? hot_[i].load() / sampleRate() : -1.0; }
     void triggerHotCue(int i)  { if (hasHotCue(i)) { seekTo_.store(hot_[i].load()); playing_.store(true); } }
 
     double positionSeconds() const;               // audible position

@@ -1,5 +1,10 @@
 {
   "name": "freedomdj",
   "version": "0.0.1",
-  "dependencies": [ "miniaudio", "rubberband", "asiosdk" ]
+  "dependencies": [
+    "miniaudio",
+    "rubberband",
+    "asiosdk",
+    { "name": "imgui", "features": [ "win32-binding", "dx11-binding" ] }
+  ]
 }

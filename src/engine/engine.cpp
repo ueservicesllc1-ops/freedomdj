@@ -15,6 +15,20 @@ bool Engine::start(unsigned bufferFrames) {
         });
 }
 
+bool Engine::sync(int d) {
+    Deck& me = decks_[d];
+    Deck& other = decks_[1 - d];
+    if (me.bpm() <= 0 || other.bpm() <= 0 || !me.track()) return false;
+    // Tempo: same effective BPM.
+    me.setRate(other.bpm() * other.rate() / me.bpm());
+    // Phase: shift by the signed beat difference, wrapped to [-0.5, 0.5).
+    double po = other.beatPhase(), pm = me.beatPhase();
+    double delta = po - pm;
+    delta -= std::floor(delta + 0.5);
+    me.nudgeBeats(delta);
+    return true;
+}
+
 void Engine::render(float* out, unsigned frames) {
     std::memset(out, 0, sizeof(float) * frames * 2);
 

@@ -21,6 +21,10 @@ public:
     void setMasterGain(float g) { master_.store(g); }
     float masterPeak() const { return masterPeak_.load(); }
 
+    // Match deck `d` to the other deck: tempo (accounting for the other's pitch) and beat phase.
+    // Returns false if either deck lacks a beat grid.
+    bool sync(int d);
+
     // Audio-thread entry point (public so it can be tested offline).
     void render(float* out, unsigned frames);
 

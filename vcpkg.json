@@ -1,5 +1,5 @@
 {
   "name": "freedomdj",
   "version": "0.0.1",
-  "dependencies": [ "miniaudio" ]
+  "dependencies": [ "miniaudio", "rubberband", "asiosdk" ]
 }

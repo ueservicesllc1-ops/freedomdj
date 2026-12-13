@@ -16,7 +16,7 @@ int main() {
     if (!eng.start(256)) { std::cerr << "Audio start failed\n"; return 1; }
     std::cout << "Freedom DJ CLI. Commands: load <a|b> <file>, play|pause|cue|setcue <a|b>,\n"
                  "  seek <a|b> <sec>, pitch <a|b> <rate>, gain <a|b> <0-1>, xf <0-1>, master <0-1>,\n"
-                 "  status, wait <sec>, quit\n";
+                 "  analyze <a|b>, keylock <a|b> on|off, keyshift <a|b> <semitones>,\n  loop <a|b> <beats|0>, hotset|hot <a|b> <0-7>, sync <a|b>, status, wait <sec>, quit\n";
     std::string line;
     while (std::cout << "> " && std::getline(std::cin, line)) {
         std::istringstream in(line);
@@ -50,7 +50,14 @@ int main() {
             auto an = fdj::analyzeTrack(*deck.track());
             std::cout << std::fixed << std::setprecision(2) << "BPM " << an.bpm << "  first beat " << an.firstBeatSec
                       << " s  confidence " << an.confidence << "\n";
+            deck.setGrid(an.bpm, an.firstBeatSec);
         }
+        else if (cmd == "keylock") { std::string v; in >> v; deck.setKeyLock(v != "off"); }
+        else if (cmd == "keyshift") { double v; in >> v; deck.setKeyShift(v); }
+        else if (cmd == "loop")   { double b; in >> b; if (b > 0) deck.loopBeats(b); else deck.setLoopActive(false); }
+        else if (cmd == "hotset") { int i; in >> i; deck.setHotCue(i); }
+        else if (cmd == "hot")    { int i; in >> i; deck.triggerHotCue(i); }
+        else if (cmd == "sync")   { if (!eng.sync(deckIndex(d))) std::cout << "Need analyzed tracks on both decks\n"; }
         else if (cmd == "play")   deck.play();
         else if (cmd == "pause")  deck.pause();
         else if (cmd == "cue")    deck.cue();

@@ -5,6 +5,7 @@
 
 #include <windows.h>
 #include <commdlg.h>
+#include <mmsystem.h>
 #include <shlobj.h>
 
 #include <imgui.h>
@@ -106,7 +107,22 @@ bool App::init(void* hwnd, ID3D11Device* d3dDev, ID3D11DeviceContext* d3dCtx) {
     applyTheme();
 
     asioDrivers_ = AsioDevice::listDrivers();
-    selectedBackend_ = 0;
+    wasapiOutputs_ = engine_.listWasapiOutputs();
+    // Enumerate connected MIDI controllers
+    UINT nMidi = midiInGetNumDevs();
+    for (UINT i = 0; i < nMidi; ++i) {
+        MIDIINCAPSA caps{};
+        if (midiInGetDevCapsA(i, &caps, sizeof(caps)) == MMSYSERR_NOERROR)
+            midiControllers_.emplace_back(caps.szPname);
+    }
+
+    // Default to system default WASAPI device
+    selectedDevice_ = 0;
+    for (int i = 0; i < int(wasapiOutputs_.size()); ++i) {
+        if (wasapiOutputs_[i].isDefault) { selectedDevice_ = i; break; }
+    }
+    hardwareMode_ = 0;
+    outputMode_ = 0;
     bufferSizeIdx_ = 2;
     startAudioBackend();
 
@@ -177,26 +193,34 @@ void App::applyTheme() {
 void App::startAudioBackend() {
     engine_.stop();
     unsigned buf = kBufferSizes[bufferSizeIdx_];
-    if (selectedBackend_ == 0) {
-        audioOk_ = engine_.start(buf);
+    bool monoSplit = (hardwareMode_ == 2);
+    int nWasapi = int(wasapiOutputs_.size());
+
+    if (selectedDevice_ < nWasapi) {
+        audioOk_ = engine_.start(buf, selectedDevice_, monoSplit);
         if (audioOk_) {
-            char msg[128];
-            std::snprintf(msg, sizeof(msg), "WASAPI 48kHz / %u fr (%.1fms)", buf, 1000.0 * buf / 48000.0);
+            char msg[192];
+            std::snprintf(msg, sizeof(msg), "%s (WASAPI) | 48k %ufr (%.1fms)%s",
+                          engine_.activeWasapiName().c_str(), buf, 1000.0 * buf / 48000.0,
+                          monoSplit ? " [SPLIT]" : "");
             audioStatus_ = msg;
         } else {
-            audioStatus_ = "WASAPI error";
+            audioStatus_ = "WASAPI failed to start";
         }
     } else {
-        const std::string& drv = asioDrivers_[selectedBackend_ - 1];
-        audioOk_ = engine_.startAsio(drv, buf);
-        if (audioOk_) {
-            const auto& info = engine_.asioInfo();
-            char msg[192];
-            std::snprintf(msg, sizeof(msg), "ASIO: %s (%u fr, %.1fms)",
-                          info.driver.c_str(), info.bufferFrames, info.outputLatencyMs);
-            audioStatus_ = msg;
-        } else {
-            audioStatus_ = "ASIO error: " + engine_.asioInfo().error;
+        int asioIdx = selectedDevice_ - nWasapi;
+        if (asioIdx >= 0 && asioIdx < int(asioDrivers_.size())) {
+            audioOk_ = engine_.startAsio(asioDrivers_[asioIdx], buf, monoSplit);
+            if (audioOk_) {
+                const auto& info = engine_.asioInfo();
+                char msg[192];
+                std::snprintf(msg, sizeof(msg), "%s (ASIO) | %uk %.1fms%s",
+                              info.driver.c_str(), info.sampleRate / 1000, info.outputLatencyMs,
+                              monoSplit ? " [SPLIT]" : "");
+                audioStatus_ = msg;
+            } else {
+                audioStatus_ = "ASIO error: " + engine_.asioInfo().error;
+            }
         }
     }
 }
@@ -1052,43 +1076,190 @@ void App::drawBrowser(float width, float height) {
 
 void App::drawSettingsPopup() {
     if (openSettings_) {
-        ImGui::OpenPopup("Audio Settings");
+        ImGui::OpenPopup("FREEDOM DJ SETTINGS");
         openSettings_ = false;
     }
-    ImGui::SetNextWindowSize(ImVec2(420, 240), ImGuiCond_FirstUseEver);
-    if (ImGui::BeginPopupModal("Audio Settings", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("Audio Output Driver (Windows Native)");
-        ImGui::Separator();
-        ImGui::Spacing();
+    ImGui::SetNextWindowSize(ImVec2(760, 470), ImGuiCond_Always);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.165f, 0.172f, 0.185f, 1.0f));
+    if (ImGui::BeginPopupModal("FREEDOM DJ SETTINGS", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar)) {
+        const float sideW = 104.0f;
+        const float bodyW = 760.0f - sideW - 24.0f;
+        const float bodyH = 420.0f;
 
-        std::string curLabel = selectedBackend_ == 0 ? "WASAPI (Default)" : ("ASIO: " + asioDrivers_[selectedBackend_ - 1]);
-        if (ImGui::BeginCombo("Driver", curLabel.c_str())) {
-            if (ImGui::Selectable("WASAPI (Default)", selectedBackend_ == 0)) {
-                selectedBackend_ = 0; startAudioBackend();
+        // Left vertical navigation sidebar (AUDIO / INTERFACE / CONTROLLERS / OPTIONS)
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.125f, 0.138f, 1.0f));
+        ImGui::BeginChild("SettingsNav", ImVec2(sideW, bodyH), true);
+        const char* navLabels[] = {"AUDIO", "INTERFACE", "CONTROLLERS", "OPTIONS"};
+        for (int i = 0; i < 4; ++i) {
+            char nid[16]; std::snprintf(nid, sizeof(nid), "##snav%d", i);
+            if (ui::HardwareButton(nid, navLabels[i], ImVec2(sideW - 14, 46), settingsTab_ == i,
+                                   IM_COL32(62, 68, 78, 255), IM_COL32(255, 255, 255, 255),
+                                   IM_COL32(30, 32, 36, 255))) {
+                settingsTab_ = i;
             }
-            for (int i = 0; i < int(asioDrivers_.size()); ++i) {
-                std::string lbl = "ASIO: " + asioDrivers_[i];
-                if (ImGui::Selectable(lbl.c_str(), selectedBackend_ == i + 1)) {
-                    selectedBackend_ = i + 1; startAudioBackend();
-                }
-            }
-            ImGui::EndCombo();
+            ImGui::Dummy(ImVec2(0, 4));
         }
-        if (ImGui::Combo("Buffer Size", &bufferSizeIdx_, kBufferLabels, 4)) startAudioBackend();
-        if (ImGui::Combo("Crossfader Curve", &crossfaderCurve_, kCurveLabels, 3))
-            engine_.setCrossfaderCurve(CrossfaderCurve(crossfaderCurve_));
-        if (ImGui::SliderFloat("Headphone Cue/Master Mix", &phonesMix_, 0.f, 1.f))
-            engine_.setHeadphoneMix(phonesMix_);
-        if (ImGui::SliderFloat("Headphone Volume", &phonesGain_, 0.f, 1.2f))
-            engine_.setHeadphoneGain(phonesGain_);
+        ImGui::SetCursorPosY(bodyH - 26);
+        ImGui::TextDisabled("  v0.2 GPL-3");
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
 
-        ImGui::Spacing();
-        ImGui::TextColored(audioOk_ ? ImVec4(0.35f, 0.9f, 0.55f, 1.f) : ImVec4(1.f, 0.35f, 0.35f, 1.f),
-                           "Status: %s", audioStatus_.c_str());
-        ImGui::Spacing();
-        if (ImGui::Button("Close", ImVec2(120, 28))) ImGui::CloseCurrentPopup();
+        ImGui::SameLine(0, 8);
+
+        // Main right content pane
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.15f, 0.156f, 0.168f, 1.0f));
+        ImGui::BeginChild("SettingsBody", ImVec2(bodyW, bodyH), true);
+
+        const ImU32 kBlueTile = IM_COL32(64, 112, 168, 255);
+        const ImU32 kDarkTile = IM_COL32(48, 52, 58, 255);
+
+        if (settingsTab_ == 0) {
+            ImGui::TextUnformatted("AUDIO SETTINGS");
+            ImGui::Separator();
+            ImGui::Dummy(ImVec2(0, 4));
+
+            // Top 3 preset groups (OUTPUTS | HARDWARE | INPUTS)
+            float colW = (bodyW - 36.0f) / 3.0f;
+            ImGui::BeginGroup();
+            ImGui::TextDisabled("OUTPUTS");
+            if (ui::HardwareButton("##out0", "SPEAKER ONLY", ImVec2(colW, 30), outputMode_ == 0, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
+                outputMode_ = 0;
+            if (ui::HardwareButton("##out1", "SPEAKER + HEADPHONE", ImVec2(colW, 30), outputMode_ == 1, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
+                outputMode_ = 1;
+            if (ui::HardwareButton("##out2", "SEPARATE DECKS", ImVec2(colW, 30), outputMode_ == 2, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
+                outputMode_ = 2;
+            ImGui::EndGroup();
+
+            ImGui::SameLine(0, 8);
+            ImGui::BeginGroup();
+            ImGui::TextDisabled("HARDWARE");
+            if (ui::HardwareButton("##hw0", "COMPUTER AUDIO (WASAPI)", ImVec2(colW, 30), hardwareMode_ == 0, kBlueTile, IM_COL32(255,255,255,255), kDarkTile)) {
+                hardwareMode_ = 0;
+                if (selectedDevice_ >= int(wasapiOutputs_.size()) && !wasapiOutputs_.empty()) selectedDevice_ = 0;
+            }
+            if (ui::HardwareButton("##hw1", "USB SOUNDCARD (ASIO)", ImVec2(colW, 30), hardwareMode_ == 1, kBlueTile, IM_COL32(255,255,255,255), kDarkTile)) {
+                hardwareMode_ = 1;
+                if (!asioDrivers_.empty()) selectedDevice_ = int(wasapiOutputs_.size());
+            }
+            if (ui::HardwareButton("##hw2", "STEREO TO MONO SPLITTER", ImVec2(colW, 30), hardwareMode_ == 2, kBlueTile, IM_COL32(255,255,255,255), kDarkTile)) {
+                hardwareMode_ = 2;
+                outputMode_ = 1;
+            }
+            ImGui::EndGroup();
+
+            ImGui::SameLine(0, 8);
+            ImGui::BeginGroup();
+            ImGui::TextDisabled("INPUTS (COMING SOON)");
+            ui::HardwareButton("##in0", "MICROPHONE", ImVec2(colW, 30), false, kBlueTile, IM_COL32(150,155,165,255), IM_COL32(36,38,42,255));
+            ui::HardwareButton("##in1", "TIMECODE (DVS)", ImVec2(colW, 30), false, kBlueTile, IM_COL32(150,155,165,255), IM_COL32(36,38,42,255));
+            ui::HardwareButton("##in2", "LINE INPUT", ImVec2(colW, 30), false, kBlueTile, IM_COL32(150,155,165,255), IM_COL32(36,38,42,255));
+            ImGui::EndGroup();
+
+            ImGui::Dummy(ImVec2(0, 10));
+            ImGui::Separator();
+            ImGui::TextDisabled("Outputs Routing");
+            ImGui::Dummy(ImVec2(0, 4));
+
+            // Build combined device label list
+            std::vector<std::string> devLabels;
+            for (const auto& w : wasapiOutputs_) devLabels.push_back(w.name + " (WASAPI)");
+            for (const auto& a : asioDrivers_)   devLabels.push_back(a + " (ASIO)");
+            if (devLabels.empty()) devLabels.push_back("No audio devices found");
+            selectedDevice_ = std::clamp(selectedDevice_, 0, int(devLabels.size()) - 1);
+
+            // Row 1: master
+            ImGui::SetNextItemWidth(92);
+            ImGui::Button("master##r1", ImVec2(92, 24));
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(bodyW - 295);
+            if (ImGui::BeginCombo("##devcombo", devLabels[selectedDevice_].c_str())) {
+                for (int i = 0; i < int(devLabels.size()); ++i) {
+                    if (ImGui::Selectable(devLabels[i].c_str(), selectedDevice_ == i)) {
+                        selectedDevice_ = i;
+                        if (hardwareMode_ != 2) hardwareMode_ = (i < int(wasapiOutputs_.size())) ? 0 : 1;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            ImGui::Button(hardwareMode_ == 2 ? "left (mono)##ch1" : "chan 1 & 2##ch1", ImVec2(92, 24));
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(76);
+            ImGui::Combo("##bufsel", &bufferSizeIdx_, kBufferLabels, 4);
+
+            // Row 2: headphones (when Speaker+Headphone or Splitter is active)
+            if (outputMode_ == 1 || hardwareMode_ == 2) {
+                ImGui::SetNextItemWidth(92);
+                ImGui::Button("headphones##r2", ImVec2(92, 24));
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(bodyW - 295);
+                ImGui::Button((devLabels[selectedDevice_] + "##hdev").c_str(), ImVec2(bodyW - 295, 24));
+                ImGui::SameLine();
+                ImGui::Button(hardwareMode_ == 2 ? "right (mono)##ch2" : "chan 3 & 4##ch2", ImVec2(92, 24));
+            }
+
+            ImGui::Dummy(ImVec2(0, 12));
+            ImGui::TextColored(audioOk_ ? ImVec4(0.35f, 0.90f, 0.55f, 1.f) : ImVec4(1.f, 0.35f, 0.35f, 1.f),
+                               "Active: %s", audioStatus_.c_str());
+
+            // Bottom APPLY + CLOSE buttons
+            ImGui::SetCursorPos(ImVec2(bodyW * 0.5f - 115.0f, bodyH - 46.0f));
+            if (ui::HardwareButton("##apply", "APPLY", ImVec2(120, 34), true, kBlueTile)) {
+                startAudioBackend();
+            }
+            ImGui::SameLine(0, 12);
+            if (ui::HardwareButton("##close", "CLOSE", ImVec2(96, 34), false, kBlueTile, IM_COL32(255,255,255,255), kDarkTile)) {
+                ImGui::CloseCurrentPopup();
+            }
+        } else if (settingsTab_ == 1) {
+            ImGui::TextUnformatted("INTERFACE SETTINGS");
+            ImGui::Separator();
+            ImGui::Spacing();
+            const char* layouts[] = {"STARTER", "PRO"};
+            ImGui::Combo("Skin Layout", &layoutMode_, layouts, 2);
+            if (ImGui::Combo("Crossfader Curve", &crossfaderCurve_, kCurveLabels, 3))
+                engine_.setCrossfaderCurve(CrossfaderCurve(crossfaderCurve_));
+            ImGui::Combo("Default Video Transition", &videoTransition_, kVideoTrans, 10);
+            ImGui::SetCursorPos(ImVec2(bodyW - 110, bodyH - 44));
+            if (ui::HardwareButton("##close2", "CLOSE", ImVec2(96, 32), false, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
+                ImGui::CloseCurrentPopup();
+        } else if (settingsTab_ == 2) {
+            ImGui::TextUnformatted("MIDI / HID CONTROLLERS");
+            ImGui::Separator();
+            ImGui::Spacing();
+            if (midiControllers_.empty()) {
+                ImGui::TextDisabled("No MIDI controllers detected on this PC.");
+                ImGui::TextDisabled("Connect a Pioneer, Numark, Denon, or Behringer USB controller and restart.");
+            } else {
+                ImGui::Text("Detected MIDI input devices (%d):", int(midiControllers_.size()));
+                for (const auto& m : midiControllers_) ImGui::BulletText("%s", m.c_str());
+            }
+            ImGui::SetCursorPos(ImVec2(bodyW - 110, bodyH - 44));
+            if (ui::HardwareButton("##close3", "CLOSE", ImVec2(96, 32), false, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
+                ImGui::CloseCurrentPopup();
+        } else {
+            ImGui::TextUnformatted("OPTIONS");
+            ImGui::Separator();
+            ImGui::Spacing();
+            if (ImGui::SliderFloat("Headphone Cue / Master Mix", &phonesMix_, 0.f, 1.f, "%.2f"))
+                engine_.setHeadphoneMix(phonesMix_);
+            if (ImGui::SliderFloat("Headphone Volume", &phonesGain_, 0.f, 1.2f, "%.0f%%"))
+                engine_.setHeadphoneGain(phonesGain_);
+            ImGui::Spacing();
+            ImGui::TextDisabled("Keyboard Shortcuts:");
+            ImGui::BulletText("Deck A: Q (Play/Pause)  |  W (Cue)  |  E (Sync)");
+            ImGui::BulletText("Deck B: P (Play/Pause)  |  O (Cue)  |  I (Sync)");
+            ImGui::BulletText("Right-click any EQ / Filter / Crossfader / Pitch fader to reset");
+            ImGui::SetCursorPos(ImVec2(bodyW - 110, bodyH - 44));
+            if (ui::HardwareButton("##close4", "CLOSE", ImVec2(96, 32), false, kBlueTile, IM_COL32(255,255,255,255), kDarkTile))
+                ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
         ImGui::EndPopup();
     }
+    ImGui::PopStyleColor();
 }
 
 } // namespace fdj

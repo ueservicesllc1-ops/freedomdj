@@ -22,9 +22,11 @@ public:
 
     Engine();
 
-    bool start(unsigned bufferFrames = 256);   // WASAPI (shared/default)
+    bool start(unsigned bufferFrames = 256, int wasapiDeviceIdx = -1, bool monoSplit = false);
     // ASIO: master on outputs 1-2, headphone cue on outputs 3-4 when available. bufferFrames 0 = driver preferred.
-    bool startAsio(const std::string& driver, unsigned bufferFrames = 0);
+    bool startAsio(const std::string& driver, unsigned bufferFrames = 0, bool monoSplit = false);
+    std::vector<DeviceInfo> listWasapiOutputs() { return device_.listOutputs(); }
+    std::string activeWasapiName() const { return device_.activeDeviceName(); }
     const AsioInfo& asioInfo() const { return asio_.info(); }
     void stop() { device_.stop(); asio_.stop(); }
 
@@ -65,6 +67,8 @@ private:
     std::atomic<float> master_{0.8f};
     std::atomic<float> phonesGain_{0.8f}, phonesMix_{0.5f};
     std::atomic<float> masterPeak_{0.0f}, limiterGr_{1.0f};
+    std::atomic<bool>  monoSplit_{false}; // Stereo-to-Mono splitter: L = Master mono, R = Headphones mono
+    std::vector<float> splitPhonesBuf_;
 };
 
 } // namespace fdj

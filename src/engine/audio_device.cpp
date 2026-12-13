@@ -11,6 +11,7 @@ struct AudioDevice::Impl {
     ma_device device{};
     bool contextOk = false;
     bool deviceOk = false;
+    std::string deviceName;
     RenderCallback cb;
 };
 
@@ -47,7 +48,7 @@ std::vector<DeviceInfo> AudioDevice::listOutputs() {
     return result;
 }
 
-bool AudioDevice::start(unsigned sampleRate, unsigned bufferFrames, RenderCallback cb) {
+bool AudioDevice::start(unsigned sampleRate, unsigned bufferFrames, RenderCallback cb, int deviceIndex) {
     stop();
     if (!ensureContext(*impl_)) return false;
     impl_->cb = std::move(cb);
@@ -59,9 +60,28 @@ bool AudioDevice::start(unsigned sampleRate, unsigned bufferFrames, RenderCallba
     cfg.dataCallback = dataCallback;
     cfg.pUserData = impl_.get();
     cfg.wasapi.noAutoConvertSRC = false;
+
+    impl_->deviceName = "Default";
+    ma_device_info* infos = nullptr;
+    ma_uint32 count = 0;
+    if (ma_context_get_devices(&impl_->context, &infos, &count, nullptr, nullptr) == MA_SUCCESS && count > 0) {
+        if (deviceIndex >= 0 && ma_uint32(deviceIndex) < count) {
+            cfg.playback.pDeviceID = &infos[deviceIndex].id;
+            impl_->deviceName = infos[deviceIndex].name;
+        } else {
+            for (ma_uint32 i = 0; i < count; ++i) {
+                if (infos[i].isDefault) { impl_->deviceName = infos[i].name; break; }
+            }
+        }
+    }
+
     if (ma_device_init(&impl_->context, &cfg, &impl_->device) != MA_SUCCESS) return false;
     impl_->deviceOk = true;
     return ma_device_start(&impl_->device) == MA_SUCCESS;
+}
+
+std::string AudioDevice::activeDeviceName() const {
+    return impl_->deviceOk ? impl_->deviceName : "";
 }
 
 void AudioDevice::stop() {

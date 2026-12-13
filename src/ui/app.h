@@ -95,10 +95,15 @@ private:
     float masterVuSmooth_ = 0.0f;
     int layoutMode_ = 0; // 0=STARTER, 1=PRO
 
-    // Audio settings
+    // Audio settings & Settings dialog
+    std::vector<DeviceInfo> wasapiOutputs_;
     std::vector<std::string> asioDrivers_;
-    int selectedBackend_ = 0;
-    int bufferSizeIdx_ = 2; // 256
+    std::vector<std::string> midiControllers_;
+    int settingsTab_ = 0;      // 0=AUDIO, 1=INTERFACE, 2=CONTROLLERS, 3=OPTIONS
+    int outputMode_ = 0;       // 0=Speaker Only, 1=Speaker+Headphone, 2=Separate Decks
+    int hardwareMode_ = 0;     // 0=Computer Audio (WASAPI), 1=USB Soundcard (ASIO), 2=Stereo-to-Mono Splitter
+    int selectedDevice_ = 0;   // index into combined [WASAPI..., ASIO...] list
+    int bufferSizeIdx_ = 2;    // 0=64, 1=128, 2=256, 3=512
     std::string audioStatus_ = "Audio stopped";
     bool audioOk_ = false;
     bool openSettings_ = false;

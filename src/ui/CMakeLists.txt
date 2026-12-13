@@ -17,4 +17,5 @@ target_link_libraries(freedomdj PRIVATE
   dxgi
   comdlg32
   shell32
+  winmm
 )

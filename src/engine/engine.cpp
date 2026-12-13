@@ -13,21 +13,47 @@ Engine::Engine() {
         bufs_[i].assign(size_t(kMaxBlock) * 2, 0.f);
     }
     cueBuf_.assign(size_t(kMaxBlock) * 2, 0.f);
+    splitPhonesBuf_.assign(size_t(kMaxBlock) * 2, 0.f);
     limiter_.init(kSampleRate);
 }
 
-bool Engine::start(unsigned bufferFrames) {
+bool Engine::start(unsigned bufferFrames, int wasapiDeviceIdx, bool monoSplit) {
+    asio_.stop();
+    monoSplit_.store(monoSplit);
     return device_.start(kSampleRate, bufferFrames,
         [this](float* out, unsigned frames, unsigned channels) {
-            if (channels == 2) render(out, frames);
-            else std::memset(out, 0, sizeof(float) * frames * channels);
-        });
+            if (channels != 2) { std::memset(out, 0, sizeof(float) * frames * channels); return; }
+            if (monoSplit_.load() && frames <= kMaxBlock) {
+                renderBuses(out, splitPhonesBuf_.data(), frames);
+                for (unsigned i = 0; i < frames; ++i) {
+                    float m = 0.5f * (out[2*i] + out[2*i+1]);
+                    float p = 0.5f * (splitPhonesBuf_[2*i] + splitPhonesBuf_[2*i+1]);
+                    out[2*i] = m;
+                    out[2*i+1] = p;
+                }
+            } else {
+                render(out, frames);
+            }
+        }, wasapiDeviceIdx);
 }
 
-bool Engine::startAsio(const std::string& driver, unsigned bufferFrames) {
+bool Engine::startAsio(const std::string& driver, unsigned bufferFrames, bool monoSplit) {
     device_.stop();
+    monoSplit_.store(monoSplit);
     return asio_.start(driver, kSampleRate, bufferFrames,
-        [this](float* master, float* phones, unsigned frames) { renderBuses(master, phones, frames); });
+        [this](float* master, float* phones, unsigned frames) {
+            if (monoSplit_.load() && !phones && frames <= kMaxBlock) {
+                renderBuses(master, splitPhonesBuf_.data(), frames);
+                for (unsigned i = 0; i < frames; ++i) {
+                    float m = 0.5f * (master[2*i] + master[2*i+1]);
+                    float p = 0.5f * (splitPhonesBuf_[2*i] + splitPhonesBuf_[2*i+1]);
+                    master[2*i] = m;
+                    master[2*i+1] = p;
+                }
+            } else {
+                renderBuses(master, phones, frames);
+            }
+        });
 }
 
 bool Engine::sync(int d) {

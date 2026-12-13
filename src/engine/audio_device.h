@@ -24,9 +24,11 @@ public:
     AudioDevice& operator=(const AudioDevice&) = delete;
 
     std::vector<DeviceInfo> listOutputs();
-    bool start(unsigned sampleRate, unsigned bufferFrames, RenderCallback cb);
+    // deviceIndex < 0 opens the system default output.
+    bool start(unsigned sampleRate, unsigned bufferFrames, RenderCallback cb, int deviceIndex = -1);
     void stop();
     unsigned sampleRate() const;
+    std::string activeDeviceName() const;
 
     struct Impl; // public so the C callback can access it; defined in the .cpp
 private:

@@ -140,7 +140,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
 
     fdj::App app;
     g_app = &app;
-    app.init(hwnd);
+    app.init(hwnd, g_pd3dDevice, g_pd3dDeviceContext);
 
     bool done = false;
     while (!done) {

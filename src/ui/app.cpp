@@ -24,6 +24,7 @@ const char* kBufferLabels[] = {"64", "128", "256", "512"};
 const char* kCurveLabels[]  = {"Const Power", "Linear", "Cut"};
 const double kLoopBeats[]   = {0.5, 1.0, 2.0, 4.0, 8.0, 16.0};
 const char*  kLoopLabels[]  = {"1/2", "1", "2", "4", "8", "16"};
+const char*  kVideoTrans[]  = {"Fade", "Cut", "Wipe", "Slide", "Vertical Slide", "Doors", "Zoom", "Satellite", "Blinds", "Additive"};
 
 // Freedom DJ hardware palette (cyan for Deck A, crimson for Deck B)
 const ImU32  kDeckCol[2]    = { IM_COL32(22, 165, 224, 255), IM_COL32(215, 42, 58, 255) };
@@ -38,10 +39,18 @@ const ImU32 kPadCols[4] = {
     IM_COL32(215, 42, 58, 255)
 };
 
-bool isAudioFile(const std::filesystem::path& p) {
+bool isMediaFile(const std::filesystem::path& p) {
     auto ext = p.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    return ext == ".wav" || ext == ".mp3" || ext == ".flac";
+    return ext == ".wav" || ext == ".mp3" || ext == ".flac" ||
+           ext == ".mp4" || ext == ".mov" || ext == ".m4v" || ext == ".wmv" ||
+           ext == ".m4a" || ext == ".aac" || ext == ".mkv";
+}
+
+bool isVideoExt(const std::filesystem::path& p) {
+    auto ext = p.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    return ext == ".mp4" || ext == ".mov" || ext == ".m4v" || ext == ".wmv" || ext == ".mkv";
 }
 
 std::string formatTime(double sec) {
@@ -59,7 +68,7 @@ std::string openAudioFileDialog(HWND owner) {
     OPENFILENAMEA ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = owner;
-    ofn.lpstrFilter = "Audio Files (*.mp3;*.wav;*.flac)\0*.mp3;*.wav;*.flac\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFilter = "Audio & Video (*.mp3;*.wav;*.flac;*.mp4;*.mov;*.m4a;*.wmv)\0*.mp3;*.wav;*.flac;*.mp4;*.mov;*.m4v;*.m4a;*.aac;*.wmv;*.mkv\0All Files (*.*)\0*.*\0";
     ofn.lpstrFile = file;
     ofn.nMaxFile = MAX_PATH;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
@@ -90,8 +99,10 @@ bool containsCI(const std::string& hay, const char* needle) {
 App::App() = default;
 App::~App() { shutdown(); }
 
-bool App::init(void* hwnd) {
+bool App::init(void* hwnd, ID3D11Device* d3dDev, ID3D11DeviceContext* d3dCtx) {
     hwnd_ = hwnd;
+    d3dDev_ = d3dDev;
+    d3dCtx_ = d3dCtx;
     applyTheme();
 
     asioDrivers_ = AsioDevice::listDrivers();
@@ -124,6 +135,8 @@ bool App::init(void* hwnd) {
 }
 
 void App::shutdown() {
+    videos_[0].close();
+    videos_[1].close();
     engine_.stop();
 }
 
@@ -229,11 +242,17 @@ void App::pollPendingLoads() {
         engine_.deck(r.deck).setKeyShift(ui.keyShift);
         if (ui.analysis.bpm > 0)
             engine_.deck(r.deck).setGrid(ui.analysis.bpm, ui.analysis.firstBeatSec);
+        if (isVideoExt(r.path)) {
+            videos_[r.deck].open(r.path);
+            mixerTab_ = 1; // auto-show VIDEO preview when a video is loaded
+        } else {
+            videos_[r.deck].close();
+        }
     }
 }
 
 void App::onDropFile(const std::string& path, bool rightHalf) {
-    if (isAudioFile(path)) startLoadAsync(rightHalf ? 1 : 0, path);
+    if (isMediaFile(path)) startLoadAsync(rightHalf ? 1 : 0, path);
 }
 
 void App::scanFolder(const std::filesystem::path& dir) {
@@ -245,7 +264,7 @@ void App::scanFolder(const std::filesystem::path& dir) {
     std::vector<std::filesystem::directory_entry> dirs, files;
     for (auto& e : std::filesystem::directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
         if (e.is_directory(ec)) dirs.push_back(e);
-        else if (e.is_regular_file(ec) && isAudioFile(e.path())) files.push_back(e);
+        else if (e.is_regular_file(ec) && isMediaFile(e.path())) files.push_back(e);
     }
     auto byName = [](const auto& a, const auto& b) {
         return a.path().filename().string() < b.path().filename().string();
@@ -277,6 +296,8 @@ void App::render(float width, float height) {
     for (int d = 0; d < 2; ++d) {
         float pk = engine_.strip(d).peak();
         decks_[d].vuSmooth = pk > decks_[d].vuSmooth ? pk : decks_[d].vuSmooth * 0.86f;
+        videos_[d].setTime(engine_.deck(d).positionSeconds());
+        videoSrvs_[d] = videos_[d].updateAndGetTexture(d3dDev_, d3dCtx_);
     }
     float mp = engine_.masterPeak();
     masterVuSmooth_ = mp > masterVuSmooth_ ? mp : masterVuSmooth_ * 0.86f;
@@ -310,6 +331,21 @@ void App::render(float width, float height) {
 
     drawBrowser(width, browserH);
     drawSettingsPopup();
+
+    if (showVideoOut_) {
+        ImGui::SetNextWindowSize(ImVec2(800, 460), ImGuiCond_FirstUseEver);
+        if (ImGui::Begin("Freedom DJ - Video Output", &showVideoOut_, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+            ImVec2 p0 = ImGui::GetCursorScreenPos();
+            ImVec2 avail = ImGui::GetContentRegionAvail();
+            ImVec2 p1(p0.x + avail.x, p0.y + avail.y);
+            ui::RenderVideoTransition(ImGui::GetWindowDrawList(), p0, p1,
+                                      reinterpret_cast<ImTextureID>(videoSrvs_[0]),
+                                      reinterpret_cast<ImTextureID>(videoSrvs_[1]),
+                                      crossfader_, videoTransition_);
+            ImGui::Dummy(avail);
+        }
+        ImGui::End();
+    }
 
     ImGui::End();
 }
@@ -684,7 +720,8 @@ void App::drawDeck(int d, float width, float height) {
     float jogDrawX = xJog + (jogColW - jogR * 2.0f) * 0.5f;
     ImGui::SetCursorScreenPos(ImVec2(jogDrawX, bodyTop + 2.0f));
     double angle = pos * (33.333 / 60.0) * 6.283185307179586; // 33.3 RPM vinyl rotation
-    float scrub = ui::JogWheel("##jog", jogR, angle, deck.isPlaying(), kDeckCol[d], "FREEDOM DJ", effBpm);
+    float scrub = ui::JogWheel("##jog", jogR, angle, deck.isPlaying(), kDeckCol[d], "FREEDOM DJ", effBpm,
+                               reinterpret_cast<ImTextureID>(videoSrvs_[d]));
     if (scrub != 0.0f && dur > 0.0) {
         deck.seekSeconds(std::clamp(pos + scrub, 0.0, dur));
     }
@@ -802,15 +839,29 @@ void App::drawCenterMixer(float width, float height) {
         ImGui::SetCursorScreenPos(ImVec2(ledX + 12.0f, faderTop + 4.0f));
         ui::LedMeter(decks_[1].vuSmooth, 10.0f, faderH - 12.0f, 12);
     } else {
-        // VIDEO preview placeholder (Phase 10)
+        // LIVE VIDEO MIXER PREVIEW + TRANSITION SELECTOR + 2ND SCREEN WINDOW
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        ImVec2 vp0(centerLeft + 4, faderTop + 10);
-        ImVec2 vp1(centerLeft + centerW - 4, faderTop + 105);
-        dl->AddRectFilled(vp0, vp1, IM_COL32(10, 12, 15, 255), 3.0f);
-        dl->AddRect(vp0, vp1, IM_COL32(60, 65, 75, 255), 3.0f);
-        ImVec2 ts = ImGui::CalcTextSize("VIDEO ENGINE (PHASE 10)");
-        dl->AddText(ImVec2((vp0.x + vp1.x - ts.x) * 0.5f, (vp0.y + vp1.y - ts.y) * 0.5f),
-                    IM_COL32(130, 140, 155, 220), "VIDEO ENGINE (PHASE 10)");
+        float pvW = centerW - 8.0f;
+        float pvH = std::min(106.0f, pvW * 0.60f);
+        ImVec2 vp0(centerLeft + 4.0f, faderTop + 4.0f);
+        ImVec2 vp1(vp0.x + pvW, vp0.y + pvH);
+        ui::RenderVideoTransition(dl, vp0, vp1,
+                                  reinterpret_cast<ImTextureID>(videoSrvs_[0]),
+                                  reinterpret_cast<ImTextureID>(videoSrvs_[1]),
+                                  crossfader_, videoTransition_);
+        dl->AddRect(vp0, vp1, IM_COL32(60, 65, 75, 255), 2.0f);
+
+        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 8.0f));
+        ImGui::TextDisabled("TRANSITION");
+        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 24.0f));
+        ImGui::SetNextItemWidth(pvW);
+        ImGui::Combo("##vtrans", &videoTransition_, kVideoTrans, 10);
+
+        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 52.0f));
+        if (ui::HardwareButton("##vout", showVideoOut_ ? "CLOSE OUT" : "VIDEO OUT", ImVec2(pvW, 24),
+                               showVideoOut_, IM_COL32(22, 165, 224, 255))) {
+            showVideoOut_ = !showVideoOut_;
+        }
     }
 
     // Bottom Crossfader
@@ -844,6 +895,7 @@ void App::drawBrowser(float width, float height) {
         ImGui::PopStyleColor();
     };
     navItem("  Music", knownDir(FOLDERID_Music, "C:/"), ImVec4(0.30f, 0.78f, 1.0f, 1.f));
+    navItem("  Videos", knownDir(FOLDERID_Videos, "C:/"), ImVec4(0.95f, 0.35f, 0.90f, 1.f));
     navItem("  Desktop", knownDir(FOLDERID_Desktop, "C:/"), ImVec4(0.82f, 0.85f, 0.90f, 1.f));
     navItem("  Downloads", knownDir(FOLDERID_Downloads, "C:/"), ImVec4(0.82f, 0.85f, 0.90f, 1.f));
     if (std::filesystem::exists("d:/freedomdj/tests/data"))

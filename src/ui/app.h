@@ -8,6 +8,11 @@
 
 #include "analysis/analyzer.h"
 #include "engine/engine.h"
+#include "video/video_player.h"
+
+struct ID3D11Device;
+struct ID3D11DeviceContext;
+struct ID3D11ShaderResourceView;
 
 namespace fdj {
 
@@ -49,7 +54,7 @@ public:
     App();
     ~App();
 
-    bool init(void* hwnd);
+    bool init(void* hwnd, ID3D11Device* d3dDev, ID3D11DeviceContext* d3dCtx);
     void shutdown();
     void render(float width, float height);
     void onDropFile(const std::string& path, bool rightHalf);
@@ -72,7 +77,13 @@ private:
 
     Engine engine_;
     void* hwnd_ = nullptr;
+    ID3D11Device* d3dDev_ = nullptr;
+    ID3D11DeviceContext* d3dCtx_ = nullptr;
     std::array<DeckUiState, 2> decks_;
+    std::array<VideoPlayer, 2> videos_;
+    std::array<ID3D11ShaderResourceView*, 2> videoSrvs_{nullptr, nullptr};
+    int videoTransition_ = 7; // default Satellite (like reference!)
+    bool showVideoOut_ = false;
 
     // Mixer global UI state
     int mixerTab_ = 0; // 0 = AUDIO, 1 = VIDEO

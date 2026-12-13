@@ -215,7 +215,7 @@ bool HorizontalCrossfader(const char* id, float* value, float width, float heigh
 }
 
 float JogWheel(const char* id, float radius, double angleRad, bool playing, ImU32 accentCol,
-               const char* centerLabel, double bpm) {
+               const char* centerLabel, double bpm, ImTextureID videoTex) {
     ImVec2 p0 = ImGui::GetCursorScreenPos();
     float diam = radius * 2.0f;
     ImVec2 center(p0.x + radius, p0.y + radius);
@@ -248,44 +248,62 @@ float JogWheel(const char* id, float radius, double angleRad, bool playing, ImU3
                             major ? IM_COL32(185, 192, 204, 210) : IM_COL32(110, 116, 128, 160), 6);
     }
 
-    // Main vinyl surface
+    // Main vinyl surface (or live circular video platter!)
     float vinylR = radius * 0.84f;
-    dl->AddCircleFilled(center, vinylR, IM_COL32(22, 24, 28, 255), 64);
-
-    // Subtle concentric vinyl grooves
-    for (int g = 1; g <= 7; ++g) {
-        float gr = vinylR * (0.46f + 0.072f * g);
-        dl->AddCircle(center, gr, IM_COL32(36, 39, 46, 180), 48, 1.0f);
-    }
-
-    // Accent playback ring around center label
     float labelR = radius * 0.42f;
-    dl->AddCircle(center, labelR + 3.0f, playing ? accentCol : IM_COL32(68, 72, 82, 200), 48, playing ? 2.5f : 1.5f);
+    if (videoTex) {
+        // Draw circular video disc inside the platter (center-cropped square UVs for 16:9 video)
+        ImVec2 vp0(center.x - vinylR, center.y - vinylR);
+        ImVec2 vp1(center.x + vinylR, center.y + vinylR);
+        dl->AddImageRounded(videoTex, vp0, vp1, ImVec2(0.18f, 0.0f), ImVec2(0.82f, 1.0f),
+                            IM_COL32(255, 255, 255, 255), vinylR);
+        dl->AddCircle(center, vinylR, playing ? accentCol : IM_COL32(90, 96, 108, 220), 64, playing ? 2.5f : 1.5f);
+        // Subtle vinyl center hole + spinning marker
+        float a = float(angleRad);
+        float ca = std::cos(a), sa = std::sin(a);
+        dl->AddLine(ImVec2(center.x + ca * 14.0f, center.y + sa * 14.0f),
+                    ImVec2(center.x + ca * (vinylR - 3.0f), center.y + sa * (vinylR - 3.0f)),
+                    IM_COL32(255, 255, 255, 190), 2.2f);
+        dl->AddCircleFilled(center, 11.0f, IM_COL32(24, 26, 30, 210), 24);
+        dl->AddCircle(center, 11.0f, IM_COL32(180, 186, 198, 200), 24, 1.0f);
+        dl->AddCircleFilled(center, 3.0f, IM_COL32(220, 225, 235, 255), 12);
+    } else {
+        dl->AddCircleFilled(center, vinylR, IM_COL32(22, 24, 28, 255), 64);
 
-    // Spinning vinyl position marker line (white/accent)
-    float a = float(angleRad);
-    float ca = std::cos(a), sa = std::sin(a);
-    dl->AddLine(ImVec2(center.x + ca * (labelR + 4.0f), center.y + sa * (labelR + 4.0f)),
-                ImVec2(center.x + ca * (vinylR - 3.0f), center.y + sa * (vinylR - 3.0f)),
-                IM_COL32(240, 245, 255, 235), 2.8f);
+        // Subtle concentric vinyl grooves
+        for (int g = 1; g <= 7; ++g) {
+            float gr = vinylR * (0.46f + 0.072f * g);
+            dl->AddCircle(center, gr, IM_COL32(36, 39, 46, 180), 48, 1.0f);
+        }
 
-    // Center label disc
-    dl->AddCircleFilled(center, labelR, IM_COL32(30, 33, 39, 255), 40);
-    dl->AddCircle(center, labelR, IM_COL32(72, 76, 86, 220), 40, 1.2f);
-    // Spindle dot
-    dl->AddCircleFilled(center, 3.0f, IM_COL32(150, 156, 168, 255), 12);
+        // Accent playback ring around center label
+        dl->AddCircle(center, labelR + 3.0f, playing ? accentCol : IM_COL32(68, 72, 82, 200), 48, playing ? 2.5f : 1.5f);
 
-    // Center brand text ("FREEDOM DJ") + BPM
-    if (centerLabel && centerLabel[0]) {
-        ImVec2 ts = ImGui::CalcTextSize(centerLabel);
-        dl->AddText(ImVec2(center.x - ts.x * 0.5f, center.y - ts.y - 5.0f),
-                    IM_COL32(215, 222, 234, 230), centerLabel);
-    }
-    if (bpm > 0.0) {
-        char bbuf[24];
-        std::snprintf(bbuf, sizeof(bbuf), "%.1f BPM", bpm);
-        ImVec2 ts = ImGui::CalcTextSize(bbuf);
-        dl->AddText(ImVec2(center.x - ts.x * 0.5f, center.y + 6.0f), accentCol, bbuf);
+        // Spinning vinyl position marker line (white/accent)
+        float a = float(angleRad);
+        float ca = std::cos(a), sa = std::sin(a);
+        dl->AddLine(ImVec2(center.x + ca * (labelR + 4.0f), center.y + sa * (labelR + 4.0f)),
+                    ImVec2(center.x + ca * (vinylR - 3.0f), center.y + sa * (vinylR - 3.0f)),
+                    IM_COL32(240, 245, 255, 235), 2.8f);
+
+        // Center label disc
+        dl->AddCircleFilled(center, labelR, IM_COL32(30, 33, 39, 255), 40);
+        dl->AddCircle(center, labelR, IM_COL32(72, 76, 86, 220), 40, 1.2f);
+        // Spindle dot
+        dl->AddCircleFilled(center, 3.0f, IM_COL32(150, 156, 168, 255), 12);
+
+        // Center brand text ("FREEDOM DJ") + BPM
+        if (centerLabel && centerLabel[0]) {
+            ImVec2 ts = ImGui::CalcTextSize(centerLabel);
+            dl->AddText(ImVec2(center.x - ts.x * 0.5f, center.y - ts.y - 5.0f),
+                        IM_COL32(215, 222, 234, 230), centerLabel);
+        }
+        if (bpm > 0.0) {
+            char bbuf[24];
+            std::snprintf(bbuf, sizeof(bbuf), "%.1f BPM", bpm);
+            ImVec2 ts = ImGui::CalcTextSize(bbuf);
+            dl->AddText(ImVec2(center.x - ts.x * 0.5f, center.y + 6.0f), accentCol, bbuf);
+        }
     }
 
     // Minimal turntable tonearm pivot at top-right corner
@@ -352,6 +370,100 @@ bool HardwareButton(const char* id, const char* label, ImVec2 size, bool active,
     ImVec2 tp((p0.x + p1.x - ts.x) * 0.5f, (p0.y + p1.y - ts.y) * 0.5f);
     dl->AddText(tp, active ? activeText : IM_COL32(215, 220, 230, 255), label);
     return pressed;
+}
+
+void RenderVideoTransition(ImDrawList* dl, ImVec2 p0, ImVec2 p1,
+                           ImTextureID texA, ImTextureID texB, float xf, int transitionIdx) {
+    dl->AddRectFilled(p0, p1, IM_COL32(8, 9, 12, 255), 2.0f);
+    if (!texA && !texB) {
+        ImVec2 ts = ImGui::CalcTextSize("Load an MP4 video on Deck A or B");
+        dl->AddText(ImVec2((p0.x + p1.x - ts.x) * 0.5f, (p0.y + p1.y - ts.y) * 0.5f),
+                    IM_COL32(120, 128, 142, 220), "Load an MP4 video on Deck A or B");
+        return;
+    }
+    xf = std::clamp(xf, 0.0f, 1.0f);
+    if (texA && !texB) { dl->AddImage(texA, p0, p1); return; }
+    if (!texA && texB) { dl->AddImage(texB, p0, p1); return; }
+
+    const float w = p1.x - p0.x, h = p1.y - p0.y;
+    const float cx = (p0.x + p1.x) * 0.5f, cy = (p0.y + p1.y) * 0.5f;
+    dl->PushClipRect(p0, p1, true);
+
+    switch (transitionIdx) {
+    case 1: // Cut
+        dl->AddImage(xf < 0.5f ? texA : texB, p0, p1);
+        break;
+    case 2: { // Wipe (horizontal)
+        float sx = p0.x + w * (1.0f - xf);
+        dl->AddImage(texA, p0, ImVec2(sx, p1.y), ImVec2(0, 0), ImVec2(1.0f - xf, 1));
+        dl->AddImage(texB, ImVec2(sx, p0.y), p1, ImVec2(1.0f - xf, 0), ImVec2(1, 1));
+        break;
+    }
+    case 3: { // Slide (horizontal push)
+        float dx = w * xf;
+        dl->AddImage(texA, ImVec2(p0.x - dx, p0.y), ImVec2(p1.x - dx, p1.y));
+        dl->AddImage(texB, ImVec2(p0.x + w - dx, p0.y), ImVec2(p1.x + w - dx, p1.y));
+        break;
+    }
+    case 4: { // Vertical Slide
+        float dy = h * xf;
+        dl->AddImage(texA, ImVec2(p0.x, p0.y - dy), ImVec2(p1.x, p1.y - dy));
+        dl->AddImage(texB, ImVec2(p0.x, p0.y + h - dy), ImVec2(p1.x, p1.y + h - dy));
+        break;
+    }
+    case 5: { // Doors (split A open from center revealing B)
+        dl->AddImage(texB, p0, p1);
+        float halfW = w * 0.5f * (1.0f - xf);
+        if (halfW > 1.0f) {
+            dl->AddImage(texA, p0, ImVec2(p0.x + halfW, p1.y), ImVec2(0, 0), ImVec2(0.5f * (1.0f - xf), 1));
+            dl->AddImage(texA, ImVec2(p1.x - halfW, p0.y), p1, ImVec2(1.0f - 0.5f * (1.0f - xf), 0), ImVec2(1, 1));
+        }
+        break;
+    }
+    case 6: { // Zoom
+        dl->AddImage(texA, p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * (1.0f - xf))));
+        float s = 0.25f + 0.75f * xf;
+        ImVec2 q0(cx - w * 0.5f * s, cy - h * 0.5f * s);
+        ImVec2 q1(cx + w * 0.5f * s, cy + h * 0.5f * s);
+        dl->AddImage(texB, q0, q1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * xf)));
+        break;
+    }
+    case 7: { // Satellite (orbiting scaling sweep)
+        dl->AddImage(texA, p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * (1.0f - xf * 0.85f))));
+        float ang = (1.0f - xf) * 3.14159265f * 1.5f;
+        float orbit = (1.0f - xf) * w * 0.28f;
+        float s = 0.22f + 0.78f * xf;
+        float bx = cx + std::cos(ang) * orbit;
+        float by = cy + std::sin(ang) * orbit * 0.55f;
+        ImVec2 q0(bx - w * 0.5f * s, by - h * 0.5f * s);
+        ImVec2 q1(bx + w * 0.5f * s, by + h * 0.5f * s);
+        dl->AddImage(texB, q0, q1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * std::min(1.0f, xf * 1.4f))));
+        break;
+    }
+    case 8: { // Blinds (6 vertical slats)
+        dl->AddImage(texA, p0, p1);
+        constexpr int slats = 6;
+        float sw = w / slats;
+        for (int i = 0; i < slats; ++i) {
+            float x0 = p0.x + i * sw;
+            float bw = sw * xf;
+            if (bw > 0.5f) {
+                float u0 = float(i) / slats, u1 = (float(i) + xf) / slats;
+                dl->AddImage(texB, ImVec2(x0, p0.y), ImVec2(x0 + bw, p1.y), ImVec2(u0, 0), ImVec2(u1, 1));
+            }
+        }
+        break;
+    }
+    case 9: // Additive
+        dl->AddImage(texA, p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * std::min(1.0f, (1.0f - xf) * 1.5f))));
+        dl->AddImage(texB, p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * std::min(1.0f, xf * 1.5f))));
+        break;
+    default: // 0: Fade
+        dl->AddImage(texA, p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, 255));
+        dl->AddImage(texB, p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * xf)));
+        break;
+    }
+    dl->PopClipRect();
 }
 
 } // namespace fdj::ui

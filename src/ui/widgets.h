@@ -17,10 +17,15 @@ bool VerticalFader(const char* id, float* value, float minV, float maxV, float d
 bool HorizontalCrossfader(const char* id, float* value, float width, float height,
                           ImU32 colA, ImU32 colB);
 
-// Realistic hardware Jog Wheel / Vinyl Platter.
+// Realistic hardware Jog Wheel / Vinyl Platter (with optional circular live video texture).
 // angleRad: current platter rotation angle. Returns delta seconds if user scrubs/drags the platter.
 float JogWheel(const char* id, float radius, double angleRad, bool playing, ImU32 accentCol,
-               const char* centerLabel, double bpm);
+               const char* centerLabel, double bpm, ImTextureID videoTex = 0);
+
+// Render composited Deck A + Deck B video with a real-time DJ transition (xf in [0,1]).
+// transitionIdx: 0=Fade, 1=Cut, 2=Wipe, 3=Slide, 4=Vertical Slide, 5=Doors, 6=Zoom, 7=Satellite, 8=Blinds, 9=Additive.
+void RenderVideoTransition(ImDrawList* dl, ImVec2 p0, ImVec2 p1,
+                           ImTextureID texA, ImTextureID texB, float xf, int transitionIdx);
 
 // Vertical LED dot VU meter (like a hardware mixer).
 void LedMeter(float level, float width, float height, int leds = 12);

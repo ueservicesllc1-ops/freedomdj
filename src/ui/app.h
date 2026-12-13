@@ -1,7 +1,6 @@
 // Freedom DJ - GPL-3.0-or-later
 #pragma once
 #include <array>
-#include <atomic>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -13,12 +12,12 @@
 namespace fdj {
 
 struct DeckUiState {
-    std::string title = "No track loaded";
+    std::string title;
     std::string path;
     Analysis analysis;
     bool loading = false;
 
-    // UI mirrors for mixer controls (written to Engine on change)
+    // Mixer strip
     float trimDb = 0.0f;
     float eqLow = 0.0f, eqMid = 0.0f, eqHigh = 0.0f;
     bool killLow = false, killMid = false, killHigh = false;
@@ -27,12 +26,13 @@ struct DeckUiState {
     bool pfl = false;
 
     // Deck controls
-    float pitchPct = 0.0f;     // -16..+16 (or ±50)
-    float pitchRange = 16.0f;  // 8, 16, or 50
+    float pitchPct = 0.0f;     // -16..+16
+    float pitchRange = 16.0f;
     float keyShift = 0.0f;     // -12..+12 semitones
     bool keyLock = false;
+    int padMode = 0;           // 0=HOT CUES, 1=ROLLS, 2=LOOPS, 3=SAMPLER
+    int loopIdx = 3;           // index into {0.5, 1, 2, 4, 8, 16}
 
-    // Smooth VU meter display
     float vuSmooth = 0.0f;
 };
 
@@ -62,12 +62,12 @@ private:
     void startAudioBackend();
 
     void drawTopBar(float width);
-    void drawDualWaveforms(float width, float height);
-    void drawDeckPanel(int d, float width, float height);
-    void drawMixerPanel(float width, float height);
-    void drawBrowserPanel(float width, float height);
-    void drawWaveformStrip(int d, float width, float height, bool zoomed);
-    void drawVuMeter(float level, float width, float height);
+    void drawScrollingWaveforms(float width, float height);
+    void drawDeck(int d, float width, float height);
+    void drawDeckOverviewBar(int d, float width, float height);
+    void drawCenterMixer(float width, float height);
+    void drawBrowser(float width, float height);
+    void drawSettingsPopup();
     void handleShortcuts();
 
     Engine engine_;
@@ -75,30 +75,36 @@ private:
     std::array<DeckUiState, 2> decks_;
 
     // Mixer global UI state
+    int mixerTab_ = 0; // 0 = AUDIO, 1 = VIDEO
     float crossfader_ = 0.5f;
-    int crossfaderCurve_ = 0; // 0=ConstPower, 1=Linear, 2=Cut
-    float masterGain_ = 0.8f;
+    int crossfaderCurve_ = 0;
+    float masterGain_ = 0.85f;
     float phonesGain_ = 0.8f;
     float phonesMix_ = 0.5f;
     float masterVuSmooth_ = 0.0f;
+    int layoutMode_ = 0; // 0=STARTER, 1=PRO
 
     // Audio settings
     std::vector<std::string> asioDrivers_;
-    int selectedBackend_ = 0; // 0 = WASAPI, 1..N = ASIO driver index + 1
-    int bufferSizeIdx_ = 1;   // 0=64, 1=128, 2=256, 3=512
+    int selectedBackend_ = 0;
+    int bufferSizeIdx_ = 2; // 256
     std::string audioStatus_ = "Audio stopped";
     bool audioOk_ = false;
+    bool openSettings_ = false;
 
     // Background loader
     std::mutex loadMtx_;
     std::vector<PendingLoad> completedLoads_;
     std::string statusBanner_;
 
-    // File browser
+    // File browser + Sideview + Info
     std::filesystem::path currentDir_;
     std::vector<std::filesystem::directory_entry> dirEntries_;
+    std::vector<std::string> drives_;
+    std::vector<std::filesystem::path> sidelist_;
+    std::filesystem::path selectedFile_;
+    int sideviewTab_ = 0; // 0=Sidelist, 1=Sampler, 2=Automix, 3=Karaoke
     char searchBuf_[128] = {};
-    char pathBuf_[512] = {};
 };
 
 } // namespace fdj

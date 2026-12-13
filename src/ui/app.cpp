@@ -1,6 +1,7 @@
 // Freedom DJ - GPL-3.0-or-later
 #define NOMINMAX
 #include "ui/app.h"
+#include "ui/widgets.h"
 
 #include <windows.h>
 #include <commdlg.h>
@@ -20,17 +21,21 @@ namespace {
 
 constexpr unsigned kBufferSizes[] = {64, 128, 256, 512};
 const char* kBufferLabels[] = {"64", "128", "256", "512"};
-const char* kCurveLabels[] = {"Const Power", "Linear", "Cut"};
+const char* kCurveLabels[]  = {"Const Power", "Linear", "Cut"};
+const double kLoopBeats[]   = {0.5, 1.0, 2.0, 4.0, 8.0, 16.0};
+const char*  kLoopLabels[]  = {"1/2", "1", "2", "4", "8", "16"};
 
-const ImU32 kDeckColor[2]     = { IM_COL32(0, 212, 255, 255),  IM_COL32(255, 64, 129, 255) };
-const ImU32 kDeckColorDim[2]  = { IM_COL32(0, 140, 180, 140),  IM_COL32(190, 40, 95, 140)  };
-const ImVec4 kDeckVec4[2]     = { ImVec4(0.0f, 0.83f, 1.0f, 1.0f), ImVec4(1.0f, 0.25f, 0.51f, 1.0f) };
+// Freedom DJ hardware palette (cyan for Deck A, crimson for Deck B)
+const ImU32  kDeckCol[2]    = { IM_COL32(22, 165, 224, 255), IM_COL32(215, 42, 58, 255) };
+const ImU32  kDeckColHi[2]  = { IM_COL32(48, 198, 255, 255), IM_COL32(245, 72, 88, 255) };
+const ImU32  kDeckColDim[2] = { IM_COL32(14, 96, 134, 190),  IM_COL32(138, 28, 38, 190) };
+const ImVec4 kDeckVec4[2]   = { ImVec4(0.10f, 0.68f, 0.92f, 1.f), ImVec4(0.86f, 0.18f, 0.25f, 1.f) };
 
-const ImU32 kHotCueCols[8] = {
-    IM_COL32(255, 82, 82, 255),   IM_COL32(255, 171, 64, 255),
-    IM_COL32(255, 238, 88, 255),  IM_COL32(105, 240, 174, 255),
-    IM_COL32(64, 196, 255, 255),  IM_COL32(124, 77, 255, 255),
-    IM_COL32(234, 128, 252, 255), IM_COL32(255, 110, 180, 255)
+const ImU32 kPadCols[4] = {
+    IM_COL32(22, 165, 224, 255),
+    IM_COL32(235, 145, 30, 255),
+    IM_COL32(40, 195, 105, 255),
+    IM_COL32(215, 42, 58, 255)
 };
 
 bool isAudioFile(const std::filesystem::path& p) {
@@ -43,9 +48,9 @@ std::string formatTime(double sec) {
     if (sec < 0) sec = 0;
     int m = int(sec) / 60;
     int s = int(sec) % 60;
-    int ms = int((sec - std::floor(sec)) * 10.0);
+    int tenth = int((sec - std::floor(sec)) * 10.0);
     char buf[32];
-    std::snprintf(buf, sizeof(buf), "%02d:%02d.%d", m, s, ms);
+    std::snprintf(buf, sizeof(buf), "%d:%02d.%d", m, s, tenth);
     return buf;
 }
 
@@ -62,17 +67,17 @@ std::string openAudioFileDialog(HWND owner) {
     return {};
 }
 
-std::filesystem::path defaultMusicDir() {
+std::filesystem::path knownDir(REFKNOWNFOLDERID id, const char* fallback) {
     PWSTR path = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Music, 0, nullptr, &path)) && path) {
+    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &path)) && path) {
         std::filesystem::path p(path);
         CoTaskMemFree(path);
         if (std::filesystem::exists(p)) return p;
     }
-    return std::filesystem::path("d:/freedomdj/tests/data");
+    return std::filesystem::path(fallback);
 }
 
-bool containsCaseInsensitive(const std::string& hay, const char* needle) {
+bool containsCI(const std::string& hay, const char* needle) {
     if (!needle || !needle[0]) return true;
     std::string h = hay, n = needle;
     std::transform(h.begin(), h.end(), h.begin(), [](unsigned char c) { return char(std::tolower(c)); });
@@ -90,21 +95,26 @@ bool App::init(void* hwnd) {
     applyTheme();
 
     asioDrivers_ = AsioDevice::listDrivers();
-    // Default to WASAPI so it works immediately even if an ASIO device is unplugged;
-    // user can switch to ASIO in one click from the top bar.
     selectedBackend_ = 0;
-    bufferSizeIdx_ = 2; // 256 frames
+    bufferSizeIdx_ = 2;
     startAudioBackend();
 
-    currentDir_ = defaultMusicDir();
-    // If Music folder is empty, fall back to tests/data so user has immediate test tracks.
-    scanFolder(currentDir_);
-    if (dirEntries_.empty() && std::filesystem::exists("d:/freedomdj/tests/data")) {
-        currentDir_ = "d:/freedomdj/tests/data";
-        scanFolder(currentDir_);
+    // Enumerate logical drives (C:\, D:\, ...)
+    DWORD mask = GetLogicalDrives();
+    for (int i = 0; i < 26; ++i) {
+        if (mask & (1u << i)) {
+            char d[4] = { char('A' + i), ':', '\\', 0 };
+            drives_.emplace_back(d);
+        }
     }
 
-    // Preload test tracks if available so the user immediately sees waveforms!
+    currentDir_ = knownDir(FOLDERID_Music, "d:/freedomdj/tests/data");
+    scanFolder(currentDir_);
+    if (dirEntries_.empty() && std::filesystem::exists("d:/freedomdj/tests/data")) {
+        scanFolder("d:/freedomdj/tests/data");
+    }
+
+    // Preload test tracks so the waveforms and decks are immediately alive
     if (std::filesystem::exists("d:/freedomdj/tests/data/test120.wav"))
         startLoadAsync(0, "d:/freedomdj/tests/data/test120.wav");
     if (std::filesystem::exists("d:/freedomdj/tests/data/test128.wav"))
@@ -120,33 +130,35 @@ void App::shutdown() {
 void App::applyTheme() {
     ImGuiStyle& s = ImGui::GetStyle();
     s.WindowRounding = 0.0f;
-    s.ChildRounding = 6.0f;
-    s.FrameRounding = 4.0f;
-    s.GrabRounding = 4.0f;
-    s.ScrollbarRounding = 4.0f;
-    s.WindowPadding = ImVec2(8, 8);
+    s.ChildRounding = 2.0f;
+    s.FrameRounding = 3.0f;
+    s.GrabRounding = 2.0f;
+    s.ScrollbarRounding = 3.0f;
+    s.WindowPadding = ImVec2(0, 0);
     s.FramePadding = ImVec2(6, 4);
-    s.ItemSpacing = ImVec2(6, 5);
-    s.GrabMinSize = 14.0f;
+    s.ItemSpacing = ImVec2(6, 4);
+    s.WindowBorderSize = 0.0f;
+    s.ChildBorderSize = 1.0f;
 
     ImVec4* c = s.Colors;
-    c[ImGuiCol_WindowBg]        = ImVec4(0.07f, 0.08f, 0.10f, 1.00f);
-    c[ImGuiCol_ChildBg]         = ImVec4(0.10f, 0.11f, 0.14f, 1.00f);
-    c[ImGuiCol_PopupBg]         = ImVec4(0.11f, 0.12f, 0.16f, 0.96f);
-    c[ImGuiCol_Border]          = ImVec4(0.20f, 0.23f, 0.29f, 1.00f);
-    c[ImGuiCol_FrameBg]         = ImVec4(0.15f, 0.17f, 0.22f, 1.00f);
-    c[ImGuiCol_FrameBgHovered]  = ImVec4(0.20f, 0.23f, 0.30f, 1.00f);
-    c[ImGuiCol_FrameBgActive]   = ImVec4(0.24f, 0.28f, 0.36f, 1.00f);
-    c[ImGuiCol_Button]          = ImVec4(0.18f, 0.20f, 0.26f, 1.00f);
-    c[ImGuiCol_ButtonHovered]   = ImVec4(0.25f, 0.29f, 0.38f, 1.00f);
-    c[ImGuiCol_ButtonActive]    = ImVec4(0.30f, 0.36f, 0.46f, 1.00f);
-    c[ImGuiCol_SliderGrab]      = ImVec4(0.00f, 0.75f, 0.95f, 1.00f);
-    c[ImGuiCol_SliderGrabActive]= ImVec4(0.20f, 0.88f, 1.00f, 1.00f);
-    c[ImGuiCol_Header]          = ImVec4(0.18f, 0.22f, 0.30f, 1.00f);
-    c[ImGuiCol_HeaderHovered]   = ImVec4(0.24f, 0.30f, 0.40f, 1.00f);
-    c[ImGuiCol_HeaderActive]    = ImVec4(0.28f, 0.36f, 0.48f, 1.00f);
-    c[ImGuiCol_Text]            = ImVec4(0.92f, 0.94f, 0.97f, 1.00f);
-    c[ImGuiCol_TextDisabled]    = ImVec4(0.50f, 0.54f, 0.62f, 1.00f);
+    c[ImGuiCol_WindowBg]         = ImVec4(0.11f, 0.12f, 0.13f, 1.00f);
+    c[ImGuiCol_ChildBg]          = ImVec4(0.18f, 0.19f, 0.21f, 1.00f);
+    c[ImGuiCol_PopupBg]          = ImVec4(0.14f, 0.15f, 0.17f, 0.98f);
+    c[ImGuiCol_Border]           = ImVec4(0.08f, 0.09f, 0.10f, 1.00f);
+    c[ImGuiCol_FrameBg]          = ImVec4(0.10f, 0.11f, 0.13f, 1.00f);
+    c[ImGuiCol_FrameBgHovered]   = ImVec4(0.16f, 0.17f, 0.20f, 1.00f);
+    c[ImGuiCol_FrameBgActive]    = ImVec4(0.20f, 0.22f, 0.26f, 1.00f);
+    c[ImGuiCol_Button]           = ImVec4(0.21f, 0.22f, 0.25f, 1.00f);
+    c[ImGuiCol_ButtonHovered]    = ImVec4(0.28f, 0.30f, 0.34f, 1.00f);
+    c[ImGuiCol_ButtonActive]     = ImVec4(0.32f, 0.35f, 0.40f, 1.00f);
+    c[ImGuiCol_Header]           = ImVec4(0.20f, 0.22f, 0.26f, 1.00f);
+    c[ImGuiCol_HeaderHovered]    = ImVec4(0.25f, 0.28f, 0.33f, 1.00f);
+    c[ImGuiCol_HeaderActive]     = ImVec4(0.10f, 0.58f, 0.80f, 1.00f);
+    c[ImGuiCol_TableHeaderBg]    = ImVec4(0.19f, 0.20f, 0.22f, 1.00f);
+    c[ImGuiCol_TableRowBg]       = ImVec4(0.07f, 0.08f, 0.09f, 1.00f);
+    c[ImGuiCol_TableRowBgAlt]    = ImVec4(0.09f, 0.10f, 0.11f, 1.00f);
+    c[ImGuiCol_Text]             = ImVec4(0.88f, 0.90f, 0.93f, 1.00f);
+    c[ImGuiCol_TextDisabled]     = ImVec4(0.50f, 0.53f, 0.58f, 1.00f);
 }
 
 void App::startAudioBackend() {
@@ -156,10 +168,10 @@ void App::startAudioBackend() {
         audioOk_ = engine_.start(buf);
         if (audioOk_) {
             char msg[128];
-            std::snprintf(msg, sizeof(msg), "WASAPI 48 kHz | %u frames (%.1f ms)", buf, 1000.0 * buf / 48000.0);
+            std::snprintf(msg, sizeof(msg), "WASAPI 48kHz / %u fr (%.1fms)", buf, 1000.0 * buf / 48000.0);
             audioStatus_ = msg;
         } else {
-            audioStatus_ = "WASAPI failed to start";
+            audioStatus_ = "WASAPI error";
         }
     } else {
         const std::string& drv = asioDrivers_[selectedBackend_ - 1];
@@ -167,9 +179,8 @@ void App::startAudioBackend() {
         if (audioOk_) {
             const auto& info = engine_.asioInfo();
             char msg[192];
-            std::snprintf(msg, sizeof(msg), "ASIO: %s | %u Hz | %u fr (out %.1f ms) | %u ch",
-                          info.driver.c_str(), info.sampleRate, info.bufferFrames,
-                          info.outputLatencyMs, info.outputChannels);
+            std::snprintf(msg, sizeof(msg), "ASIO: %s (%u fr, %.1fms)",
+                          info.driver.c_str(), info.bufferFrames, info.outputLatencyMs);
             audioStatus_ = msg;
         } else {
             audioStatus_ = "ASIO error: " + engine_.asioInfo().error;
@@ -186,11 +197,8 @@ void App::startLoadAsync(int deckIdx, const std::string& path) {
         res.deck = deckIdx;
         res.path = path;
         res.track = loadTrack(path, Engine::kSampleRate);
-        if (!res.track) {
-            res.error = "Failed to decode: " + path;
-        } else {
-            res.analysis = analyzeTrack(*res.track, 1024);
-        }
+        if (!res.track) res.error = "Cannot decode: " + path;
+        else            res.analysis = analyzeTrack(*res.track, 2048);
         std::lock_guard<std::mutex> lk(loadMtx_);
         completedLoads_.push_back(std::move(res));
     }).detach();
@@ -207,12 +215,12 @@ void App::pollPendingLoads() {
         auto& ui = decks_[r.deck];
         ui.loading = false;
         if (!r.track) {
-            ui.title = "Load error";
+            ui.title.clear();
             statusBanner_ = r.error;
             continue;
         }
         ui.path = r.path;
-        ui.title = std::filesystem::path(r.path).filename().string();
+        ui.title = std::filesystem::path(r.path).stem().string();
         ui.analysis = std::move(r.analysis);
         ui.pitchPct = 0.0f;
         engine_.deck(r.deck).load(std::move(r.track));
@@ -221,7 +229,6 @@ void App::pollPendingLoads() {
         engine_.deck(r.deck).setKeyShift(ui.keyShift);
         if (ui.analysis.bpm > 0)
             engine_.deck(r.deck).setGrid(ui.analysis.bpm, ui.analysis.firstBeatSec);
-        statusBanner_ = "Loaded " + ui.title;
     }
 }
 
@@ -234,7 +241,6 @@ void App::scanFolder(const std::filesystem::path& dir) {
     std::error_code ec;
     if (!std::filesystem::exists(dir, ec)) return;
     currentDir_ = dir;
-    std::snprintf(pathBuf_, sizeof(pathBuf_), "%s", currentDir_.string().c_str());
 
     std::vector<std::filesystem::directory_entry> dirs, files;
     for (auto& e : std::filesystem::directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
@@ -268,101 +274,190 @@ void App::render(float width, float height) {
     pollPendingLoads();
     handleShortcuts();
 
-    // Update smoothed VU meters
     for (int d = 0; d < 2; ++d) {
         float pk = engine_.strip(d).peak();
-        decks_[d].vuSmooth = pk > decks_[d].vuSmooth ? pk : decks_[d].vuSmooth * 0.88f;
+        decks_[d].vuSmooth = pk > decks_[d].vuSmooth ? pk : decks_[d].vuSmooth * 0.86f;
     }
     float mp = engine_.masterPeak();
-    masterVuSmooth_ = mp > masterVuSmooth_ ? mp : masterVuSmooth_ * 0.88f;
+    masterVuSmooth_ = mp > masterVuSmooth_ ? mp : masterVuSmooth_ * 0.86f;
 
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(ImVec2(width, height));
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                              ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
-                             ImGuiWindowFlags_NoBringToFrontOnFocus;
+                             ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar;
     ImGui::Begin("FreedomDJRoot", nullptr, flags);
 
-    const float pad = 8.0f;
-    const float usableW = width - pad * 2;
-    const float topH = 40.0f;
-    const float waveH = 110.0f;
-    const float browserH = std::max(160.0f, height * 0.26f);
-    const float middleH = std::max(280.0f, height - topH - waveH - browserH - 36.0f);
+    const float topH = 34.0f;
+    const float waveH = std::clamp(height * 0.135f, 92.0f, 124.0f);
+    const float deckAreaH = std::clamp(height * 0.415f, 305.0f, 370.0f);
+    const float browserH = std::max(140.0f, height - topH - waveH - deckAreaH);
 
-    drawTopBar(usableW);
-    drawDualWaveforms(usableW, waveH);
+    drawTopBar(width);
+    drawScrollingWaveforms(width, waveH);
 
-    // Middle row: Deck A | Mixer | Deck B
-    const float mixerW = std::clamp(usableW * 0.26f, 260.0f, 340.0f);
-    const float deckW = (usableW - mixerW - 12.0f) * 0.5f;
+    // Symmetrical Deck A | Center Mixer | Deck B
+    const float mixerW = std::clamp(width * 0.205f, 250.0f, 300.0f);
+    const float deckW = (width - mixerW) * 0.5f;
 
-    drawDeckPanel(0, deckW, middleH);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+    drawDeck(0, deckW, deckAreaH);
     ImGui::SameLine();
-    drawMixerPanel(mixerW, middleH);
+    drawCenterMixer(mixerW, deckAreaH);
     ImGui::SameLine();
-    drawDeckPanel(1, deckW, middleH);
+    drawDeck(1, deckW, deckAreaH);
+    ImGui::PopStyleVar();
 
-    drawBrowserPanel(usableW, browserH);
+    drawBrowser(width, browserH);
+    drawSettingsPopup();
 
     ImGui::End();
 }
 
 void App::drawTopBar(float width) {
-    ImGui::BeginChild("TopBar", ImVec2(width, 38), true, ImGuiWindowFlags_NoScrollbar);
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.0f, 0.85f, 1.0f, 1.0f));
-    ImGui::TextUnformatted("FREEDOM DJ");
-    ImGui::PopStyleColor();
-    ImGui::SameLine(0, 14);
-    ImGui::TextDisabled("v0.1 | GPL-3.0");
-    ImGui::SameLine(0, 20);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.15f, 0.16f, 0.18f, 1.0f));
+    ImGui::BeginChild("TopBar", ImVec2(width, 34), false, ImGuiWindowFlags_NoScrollbar);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 wp = ImGui::GetWindowPos();
 
-    // Audio backend selector
-    ImGui::TextUnformatted("Audio:");
+    // Brand badge (Freedom DJ)
+    dl->AddRectFilled(ImVec2(wp.x + 8, wp.y + 5), ImVec2(wp.x + 114, wp.y + 28), IM_COL32(195, 32, 42, 255), 3.0f);
+    dl->AddText(ImVec2(wp.x + 16, wp.y + 8), IM_COL32(255, 255, 255, 255), "FREEDOM DJ");
+
+    ImGui::SetCursorPos(ImVec2(126, 6));
+    ImGui::TextDisabled("LAYOUT");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(200);
-    std::string curLabel = selectedBackend_ == 0 ? "WASAPI (Default)" : ("ASIO: " + asioDrivers_[selectedBackend_ - 1]);
-    if (ImGui::BeginCombo("##Backend", curLabel.c_str())) {
-        if (ImGui::Selectable("WASAPI (Default)", selectedBackend_ == 0)) {
-            selectedBackend_ = 0;
-            startAudioBackend();
+    ImGui::SetNextItemWidth(96);
+    const char* layouts[] = {"STARTER", "PRO"};
+    ImGui::Combo("##layout", &layoutMode_, layouts, 2);
+
+    // Center 4-beat phase bars (Deck A top row, Deck B bottom row)
+    float midX = wp.x + width * 0.5f;
+    for (int d = 0; d < 2; ++d) {
+        double ph = engine_.deck(d).beatPhase();
+        int curBeat = (ph >= 0 && engine_.deck(d).bpm() > 0)
+            ? (int(std::floor((engine_.deck(d).positionSeconds() - engine_.deck(d).firstBeatSec()) * engine_.deck(d).bpm() / 60.0)) & 3)
+            : -1;
+        for (int b = 0; b < 4; ++b) {
+            float bx = midX - 42.0f + b * 22.0f;
+            float by = wp.y + (d == 0 ? 7.0f : 19.0f);
+            bool lit = (b == curBeat && engine_.deck(d).isPlaying());
+            dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + 18, by + 8),
+                              lit ? kDeckColHi[d] : IM_COL32(20, 22, 26, 255), 2.0f);
         }
-        for (int i = 0; i < int(asioDrivers_.size()); ++i) {
-            std::string lbl = "ASIO: " + asioDrivers_[i];
-            if (ImGui::Selectable(lbl.c_str(), selectedBackend_ == i + 1)) {
-                selectedBackend_ = i + 1;
-                startAudioBackend();
+    }
+
+    // Right side: Audio status + Master slider + Settings Gear
+    ImGui::SetCursorPos(ImVec2(width - 430, 7));
+    ImGui::PushStyleColor(ImGuiCol_Text, audioOk_ ? ImVec4(0.35f, 0.88f, 0.52f, 1.f) : ImVec4(1.f, 0.35f, 0.35f, 1.f));
+    ImGui::Text("%s", audioStatus_.c_str());
+    ImGui::PopStyleColor();
+
+    ImGui::SetCursorPos(ImVec2(width - 175, 6));
+    ImGui::SetNextItemWidth(100);
+    if (ImGui::SliderFloat("##topmaster", &masterGain_, 0.f, 1.25f, "VOL %.0f%%")) {
+        engine_.setMasterGain(masterGain_);
+    }
+    ImGui::SameLine(0, 8);
+    if (ui::HardwareButton("##gear", "AUDIO", ImVec2(56, 22), openSettings_, IM_COL32(22, 165, 224, 255))) {
+        openSettings_ = true;
+    }
+
+    // Bottom divider line
+    dl->AddLine(ImVec2(wp.x, wp.y + 33), ImVec2(wp.x + width, wp.y + 33), IM_COL32(10, 11, 13, 255));
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+}
+
+void App::drawScrollingWaveforms(float width, float height) {
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.03f, 0.035f, 0.045f, 1.0f));
+    ImGui::BeginChild("ScrollWave", ImVec2(width, height), false, ImGuiWindowFlags_NoScrollbar);
+    ImVec2 p0 = ImGui::GetWindowPos();
+    ImVec2 p1(p0.x + width, p0.y + height);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    const float midX = p0.x + width * 0.5f;
+    const float halfH = height * 0.5f;
+
+    // Subtle horizontal separator between Deck A (top) and Deck B (bottom)
+    dl->AddLine(ImVec2(p0.x, p0.y + halfH), ImVec2(p1.x, p0.y + halfH), IM_COL32(25, 28, 34, 255));
+
+    const double winSec = 10.0; // 10 seconds visible across full width, playhead at exact center (50%)
+    for (int d = 0; d < 2; ++d) {
+        const auto& ui = decks_[d];
+        auto& deck = engine_.deck(d);
+        const double dur = deck.durationSeconds();
+        const double pos = deck.positionSeconds();
+        const float stripTop = p0.y + (d == 0 ? 4.0f : halfH + 2.0f);
+        const float stripH = halfH - 6.0f;
+        const float stripMid = stripTop + stripH * 0.5f;
+        const float ampH = stripH * 0.45f;
+
+        if (dur <= 0.0 || ui.analysis.waveform.empty()) continue;
+
+        const double tStart = pos - winSec * 0.5;
+        const double tEnd   = pos + winSec * 0.5;
+        const auto& wf = ui.analysis.waveform;
+        const int nBins = int(wf.size());
+        auto timeToX = [&](double t) { return p0.x + float((t - tStart) / winSec) * width; };
+
+        // Active loop band
+        if (deck.loopActive()) {
+            float lx0 = std::clamp(timeToX(deck.loopInSeconds()), p0.x, p1.x);
+            float lx1 = std::clamp(timeToX(deck.loopOutSeconds()), p0.x, p1.x);
+            if (lx1 > lx0) dl->AddRectFilled(ImVec2(lx0, stripTop), ImVec2(lx1, stripTop + stripH), IM_COL32(255, 210, 40, 42));
+        }
+
+        // Waveform ribbon (dense solid look like VirtualDJ)
+        for (int x = 0; x < int(width); x += 2) {
+            double t = tStart + (double(x) / width) * winSec;
+            if (t < 0 || t >= dur) continue;
+            int bin = std::clamp(int((t / dur) * nBins), 0, nBins - 1);
+            float pk = std::max(std::fabs(wf[bin].min), std::fabs(wf[bin].max));
+            float h = std::max(1.5f, pk * ampH);
+            dl->AddLine(ImVec2(p0.x + x, stripMid - h), ImVec2(p0.x + x, stripMid + h), kDeckCol[d], 2.0f);
+            // Bright inner core
+            dl->AddLine(ImVec2(p0.x + x, stripMid - h * 0.45f), ImVec2(p0.x + x, stripMid + h * 0.45f), kDeckColHi[d], 2.0f);
+        }
+
+        // Beatgrid ticks
+        if (deck.bpm() > 0) {
+            double period = 60.0 / deck.bpm();
+            long n0 = long(std::floor((std::max(0.0, tStart) - deck.firstBeatSec()) / period));
+            long n1 = long(std::ceil((std::min(dur, tEnd) - deck.firstBeatSec()) / period));
+            for (long n = n0; n <= n1; ++n) {
+                double bt = deck.firstBeatSec() + n * period;
+                if (bt < tStart || bt > tEnd) continue;
+                float bx = timeToX(bt);
+                bool down = (n % 4 == 0);
+                dl->AddRectFilled(ImVec2(bx - 1, stripTop + stripH - (down ? 7.f : 4.f)),
+                                  ImVec2(bx + 1, stripTop + stripH),
+                                  down ? IM_COL32(255, 255, 255, 220) : IM_COL32(180, 190, 205, 110));
             }
         }
-        ImGui::EndCombo();
     }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(72);
-    if (ImGui::Combo("##Buf", &bufferSizeIdx_, kBufferLabels, 4)) {
-        startAudioBackend();
+
+    // Center white playhead line + downward triangles (signature VirtualDJ look)
+    dl->AddLine(ImVec2(midX, p0.y), ImVec2(midX, p1.y), IM_COL32(245, 248, 255, 230), 1.5f);
+    dl->AddTriangleFilled(ImVec2(midX - 5, p0.y), ImVec2(midX + 5, p0.y), ImVec2(midX, p0.y + 7), IM_COL32(245, 248, 255, 255));
+    dl->AddTriangleFilled(ImVec2(midX - 4, p0.y + halfH - 3), ImVec2(midX + 4, p0.y + halfH - 3), ImVec2(midX, p0.y + halfH + 3), IM_COL32(220, 225, 235, 220));
+
+    // Drag to scrub top/bottom waveform
+    ImGui::InvisibleButton("##scrollscrub", ImVec2(width, height));
+    if (ImGui::IsItemActive()) {
+        int d = (ImGui::GetIO().MousePos.y < p0.y + halfH) ? 0 : 1;
+        auto& deck = engine_.deck(d);
+        if (deck.durationSeconds() > 0) {
+            float dx = ImGui::GetIO().MouseDelta.x;
+            if (dx != 0.0f) deck.seekSeconds(deck.positionSeconds() - (dx / width) * winSec);
+        }
     }
-    ImGui::SameLine(0, 12);
-    ImGui::PushStyleColor(ImGuiCol_Text, audioOk_ ? ImVec4(0.35f, 0.95f, 0.55f, 1.f) : ImVec4(1.f, 0.35f, 0.35f, 1.f));
-    ImGui::TextUnformatted(audioStatus_.c_str());
+
+    ImGui::EndChild();
     ImGui::PopStyleColor();
-
-    if (!statusBanner_.empty()) {
-        ImGui::SameLine(0, 18);
-        ImGui::TextDisabled("| %s", statusBanner_.c_str());
-    }
-    ImGui::EndChild();
 }
 
-void App::drawDualWaveforms(float width, float height) {
-    ImGui::BeginChild("DualWave", ImVec2(width, height), true, ImGuiWindowFlags_NoScrollbar);
-    float stripH = (height - 20.0f) * 0.5f;
-    float stripW = width - 16.0f;
-    drawWaveformStrip(0, stripW, stripH, true);
-    drawWaveformStrip(1, stripW, stripH, true);
-    ImGui::EndChild();
-}
-
-void App::drawWaveformStrip(int d, float width, float height, bool zoomed) {
+void App::drawDeckOverviewBar(int d, float width, float height) {
     const auto& ui = decks_[d];
     auto& deck = engine_.deck(d);
     const double dur = deck.durationSeconds();
@@ -372,429 +467,576 @@ void App::drawWaveformStrip(int d, float width, float height, bool zoomed) {
     ImVec2 p1(p0.x + width, p0.y + height);
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    dl->AddRectFilled(p0, p1, IM_COL32(14, 16, 22, 255), 4.0f);
-    dl->AddRect(p0, p1, IM_COL32(45, 52, 68, 255), 4.0f);
-
-    const float midY = (p0.y + p1.y) * 0.5f;
-    const float halfH = height * 0.44f;
-    dl->AddLine(ImVec2(p0.x, midY), ImVec2(p1.x, midY), IM_COL32(40, 45, 58, 255));
-
+    dl->AddRectFilled(p0, p1, IM_COL32(14, 15, 18, 255), 2.0f);
     if (dur > 0.0 && !ui.analysis.waveform.empty()) {
         const auto& wf = ui.analysis.waveform;
         const int nBins = int(wf.size());
-        const double winSec = zoomed ? 12.0 : dur; // 12-second scrolling window when zoomed
-        const double tStart = zoomed ? (pos - winSec * 0.35) : 0.0;
-        const double tEnd   = zoomed ? (tStart + winSec) : dur;
-
-        auto timeToX = [&](double t) {
-            return p0.x + float((t - tStart) / (tEnd - tStart)) * width;
-        };
-
-        // Active loop highlight
-        if (deck.loopActive()) {
-            float lx0 = std::clamp(timeToX(deck.loopInSeconds()), p0.x, p1.x);
-            float lx1 = std::clamp(timeToX(deck.loopOutSeconds()), p0.x, p1.x);
-            if (lx1 > lx0) dl->AddRectFilled(ImVec2(lx0, p0.y + 1), ImVec2(lx1, p1.y - 1), IM_COL32(255, 215, 0, 48));
+        float midY = (p0.y + p1.y) * 0.5f;
+        float amp = height * 0.44f;
+        for (int x = 0; x < int(width); ++x) {
+            int bin = std::clamp(int((double(x) / width) * nBins), 0, nBins - 1);
+            float pk = std::max(std::fabs(wf[bin].min), std::fabs(wf[bin].max));
+            float h = std::max(1.0f, pk * amp);
+            double t = (double(x) / width) * dur;
+            dl->AddLine(ImVec2(p0.x + x, midY - h), ImVec2(p0.x + x, midY + h),
+                        t <= pos ? kDeckColDim[d] : kDeckCol[d], 1.0f);
         }
-
-        // Waveform bars
-        const int cols = std::max(1, int(width));
-        const int step = zoomed ? 2 : 1;
-        for (int x = 0; x < cols; x += step) {
-            double t = tStart + (double(x) / cols) * (tEnd - tStart);
-            if (t < 0 || t >= dur) continue;
-            int bin = std::clamp(int((t / dur) * nBins), 0, nBins - 1);
-            float mn = wf[bin].min, mx = wf[bin].max;
-            float y0 = midY - mx * halfH;
-            float y1 = midY - mn * halfH;
-            if (y1 - y0 < 1.5f) { y0 = midY - 0.75f; y1 = midY + 0.75f; }
-            ImU32 col = (t <= pos && !zoomed) ? kDeckColorDim[d] : kDeckColor[d];
-            dl->AddLine(ImVec2(p0.x + x, y0), ImVec2(p0.x + x, y1), col, float(step));
-        }
-
-        // Beatgrid lines
-        if (deck.bpm() > 0) {
-            double beatPeriod = 60.0 / deck.bpm();
-            long firstN = long(std::floor((std::max(0.0, tStart) - deck.firstBeatSec()) / beatPeriod));
-            long lastN  = long(std::ceil((std::min(dur, tEnd) - deck.firstBeatSec()) / beatPeriod));
-            int skip = (!zoomed && (lastN - firstN) > 80) ? 4 : 1;
-            for (long n = firstN; n <= lastN; ++n) {
-                if (skip > 1 && (n % skip) != 0) continue;
-                double bt = deck.firstBeatSec() + n * beatPeriod;
-                if (bt < tStart || bt > tEnd) continue;
-                float bx = timeToX(bt);
-                bool downbeat = (n % 4 == 0);
-                ImU32 bc = downbeat ? IM_COL32(255, 255, 255, 130) : IM_COL32(255, 255, 255, 45);
-                dl->AddLine(ImVec2(bx, p0.y + 1), ImVec2(bx, p1.y - 1), bc, downbeat ? 1.5f : 1.0f);
-            }
-        }
-
-        // Main cue marker
-        double cueS = deck.cueSeconds();
-        if (cueS >= tStart && cueS <= tEnd) {
-            float cx = timeToX(cueS);
-            dl->AddLine(ImVec2(cx, p0.y), ImVec2(cx, p1.y), IM_COL32(255, 165, 0, 220), 2.0f);
-        }
-
-        // Hot cue markers
-        for (int i = 0; i < Deck::kHotCues; ++i) {
+        // Hot cue ticks
+        for (int i = 0; i < 4; ++i) {
             double hs = deck.hotCueSeconds(i);
-            if (hs >= tStart && hs <= tEnd) {
-                float hx = timeToX(hs);
-                dl->AddLine(ImVec2(hx, p0.y), ImVec2(hx, p1.y), kHotCueCols[i], 2.0f);
+            if (hs >= 0) {
+                float hx = p0.x + float(hs / dur) * width;
+                dl->AddLine(ImVec2(hx, p0.y), ImVec2(hx, p1.y), kPadCols[i], 2.0f);
             }
         }
-
         // Playhead
-        float px = timeToX(pos);
-        if (px >= p0.x && px <= p1.x)
-            dl->AddLine(ImVec2(px, p0.y), ImVec2(px, p1.y), IM_COL32(255, 255, 255, 255), 2.0f);
+        float px = p0.x + float(pos / dur) * width;
+        dl->AddLine(ImVec2(px, p0.y), ImVec2(px, p1.y), IM_COL32(255, 255, 255, 255), 2.0f);
     }
 
-    // Label
-    char tag[64];
-    std::snprintf(tag, sizeof(tag), "%c  %s", char('A' + d), zoomed ? "BEATGRID" : "OVERVIEW");
-    dl->AddText(ImVec2(p0.x + 6, p0.y + 3), IM_COL32(220, 230, 245, 190), tag);
-
-    // Invisible button for click/drag seeking on the overview (or scrubbing on zoomed)
-    char btnId[32];
-    std::snprintf(btnId, sizeof(btnId), "##wf_%d_%d", d, zoomed ? 1 : 0);
-    ImGui::InvisibleButton(btnId, ImVec2(width, height));
+    char bid[24]; std::snprintf(bid, sizeof(bid), "##ov_%d", d);
+    ImGui::InvisibleButton(bid, ImVec2(width, height));
     if (dur > 0.0 && ImGui::IsItemActive()) {
-        float mx = ImGui::GetIO().MousePos.x;
-        float frac = std::clamp((mx - p0.x) / width, 0.0f, 1.0f);
-        if (!zoomed) {
-            deck.seekSeconds(frac * dur);
-        } else if (ImGui::IsMouseClicked(0)) {
-            double winSec = 12.0;
-            double tStart = pos - winSec * 0.35;
-            deck.seekSeconds(std::clamp(tStart + frac * winSec, 0.0, dur));
-        }
+        float frac = std::clamp((ImGui::GetIO().MousePos.x - p0.x) / width, 0.0f, 1.0f);
+        deck.seekSeconds(frac * dur);
     }
 }
 
-void App::drawVuMeter(float level, float width, float height) {
-    ImVec2 p0 = ImGui::GetCursorScreenPos();
-    ImVec2 p1(p0.x + width, p0.y + height);
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p0, p1, IM_COL32(18, 20, 26, 255), 3.0f);
-
-    float db = level > 1e-5f ? 20.0f * std::log10(level) : -60.0f;
-    float norm = std::clamp((db + 48.0f) / 48.0f, 0.0f, 1.0f);
-
-    constexpr int segs = 16;
-    int lit = int(std::round(norm * segs));
-    float segH = (height - 4.0f) / segs;
-    for (int i = 0; i < segs; ++i) {
-        float y1 = p1.y - 2.0f - i * segH;
-        float y0 = y1 - segH + 1.5f;
-        ImU32 col = IM_COL32(35, 38, 46, 255);
-        if (i < lit) {
-            if (i >= 14)      col = IM_COL32(255, 55, 55, 255);
-            else if (i >= 11) col = IM_COL32(255, 200, 40, 255);
-            else              col = IM_COL32(40, 225, 110, 255);
-        }
-        dl->AddRectFilled(ImVec2(p0.x + 2, y0), ImVec2(p1.x - 2, y1), col, 1.0f);
-    }
-    ImGui::Dummy(ImVec2(width, height));
-}
-
-void App::drawDeckPanel(int d, float width, float height) {
+void App::drawDeck(int d, float width, float height) {
     auto& ui = decks_[d];
     auto& deck = engine_.deck(d);
+    const bool isRight = (d == 1);
 
     ImGui::PushID(d);
-    ImGui::BeginChild("DeckPanel", ImVec2(width, height), true);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.185f, 0.195f, 0.21f, 1.0f));
+    ImGui::BeginChild("Deck", ImVec2(width, height), true, ImGuiWindowFlags_NoScrollbar);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 wp = ImGui::GetWindowPos();
 
-    // Header: Deck badge + Title + Load button
-    ImGui::PushStyleColor(ImGuiCol_Text, kDeckVec4[d]);
-    ImGui::Text("DECK %c", char('A' + d));
-    ImGui::PopStyleColor();
-    ImGui::SameLine();
-    if (ImGui::SmallButton("LOAD...")) {
-        auto p = openAudioFileDialog(static_cast<HWND>(hwnd_));
-        if (!p.empty()) startLoadAsync(d, p);
-    }
-    ImGui::SameLine();
-    ImGui::TextUnformatted(ui.title.c_str());
+    // ---- Deck Header Bar (dark LCD readout strip) ----
+    const float hdrH = 54.0f;
+    dl->AddRectFilled(ImVec2(wp.x + 6, wp.y + 6), ImVec2(wp.x + width - 6, wp.y + 6 + hdrH), IM_COL32(18, 20, 24, 255), 2.0f);
+    // Colored A / B side badge
+    float badgeX = isRight ? (wp.x + width - 26) : (wp.x + 6);
+    dl->AddRectFilled(ImVec2(badgeX, wp.y + 6), ImVec2(badgeX + 20, wp.y + 6 + hdrH), kDeckCol[d], 2.0f);
+    char dChar[2] = { char('A' + d), 0 };
+    dl->AddText(ImVec2(badgeX + 6, wp.y + 24), IM_COL32(255, 255, 255, 255), dChar);
 
-    // Stats row: Time + Remaining + BPM
+    // Track title + BPM / REMAIN
     double pos = deck.positionSeconds(), dur = deck.durationSeconds();
     double effBpm = deck.bpm() * deck.rate();
-    ImGui::Text("%s / %s  (-%s)", formatTime(pos).c_str(), formatTime(dur).c_str(), formatTime(dur - pos).c_str());
-    ImGui::SameLine(width - 155);
-    ImGui::PushStyleColor(ImGuiCol_Text, kDeckVec4[d]);
-    if (effBpm > 0) ImGui::Text("BPM %6.2f (%+.1f%%)", effBpm, ui.pitchPct);
-    else            ImGui::TextUnformatted("BPM  ---");
-    ImGui::PopStyleColor();
+    std::string titleText = ui.title.empty() ? "Drag a song on this deck to load it" : ui.title;
 
-    // Overview waveform (click anywhere to seek!)
-    drawWaveformStrip(d, width - 16.0f, 46.0f, false);
+    float innerLeft = wp.x + (isRight ? 12.0f : 32.0f);
+    float innerW = width - 44.0f;
+    float statsW = 115.0f;
 
-    // Transport buttons
-    bool playing = deck.isPlaying();
-    ImGui::PushStyleColor(ImGuiCol_Button, playing ? ImVec4(0.10f, 0.65f, 0.30f, 1.f) : ImVec4(0.20f, 0.23f, 0.30f, 1.f));
-    if (ImGui::Button(playing ? "PAUSE" : "PLAY", ImVec2(78, 34))) deck.togglePlay();
-    ImGui::PopStyleColor();
-    ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.42f, 0.05f, 1.f));
-    if (ImGui::Button("CUE", ImVec2(64, 34))) deck.cue();
-    ImGui::PopStyleColor();
-    ImGui::SameLine();
-    if (ImGui::Button("SET CUE", ImVec2(68, 34))) deck.setCue();
-    ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Button, kDeckVec4[d]);
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.07f, 0.10f, 1.f));
-    if (ImGui::Button("SYNC", ImVec2(64, 34))) {
-        if (engine_.sync(d)) {
-            ui.pitchPct = float((deck.rate() - 1.0) * 100.0);
-        } else {
-            statusBanner_ = "Both decks need analyzed tracks to Sync";
+    if (!isRight) {
+        ImGui::SetCursorScreenPos(ImVec2(innerLeft, wp.y + 10));
+        ImGui::Text("%s", titleText.c_str());
+        ImGui::SetCursorScreenPos(ImVec2(innerLeft + innerW - statsW, wp.y + 8));
+        ImGui::TextDisabled("BPM");
+        ImGui::SameLine(0, 8);
+        ImGui::PushStyleColor(ImGuiCol_Text, kDeckVec4[d]);
+        if (effBpm > 0) ImGui::Text("%.2f", effBpm); else ImGui::Text("--.--");
+        ImGui::PopStyleColor();
+        ImGui::SetCursorScreenPos(ImVec2(innerLeft + innerW - statsW, wp.y + 26));
+        ImGui::TextDisabled("REM");
+        ImGui::SameLine(0, 8);
+        ImGui::Text("%s", formatTime(dur - pos).c_str());
+        // Overview waveform bar inside header
+        ImGui::SetCursorScreenPos(ImVec2(innerLeft, wp.y + 34));
+        drawDeckOverviewBar(d, innerW - statsW - 10, 22.0f);
+    } else {
+        ImGui::SetCursorScreenPos(ImVec2(innerLeft, wp.y + 8));
+        ImGui::TextDisabled("BPM");
+        ImGui::SameLine(0, 8);
+        ImGui::PushStyleColor(ImGuiCol_Text, kDeckVec4[d]);
+        if (effBpm > 0) ImGui::Text("%.2f", effBpm); else ImGui::Text("--.--");
+        ImGui::PopStyleColor();
+        ImGui::SetCursorScreenPos(ImVec2(innerLeft, wp.y + 26));
+        ImGui::TextDisabled("REM");
+        ImGui::SameLine(0, 8);
+        ImGui::Text("%s", formatTime(dur - pos).c_str());
+        ImVec2 ts = ImGui::CalcTextSize(titleText.c_str());
+        ImGui::SetCursorScreenPos(ImVec2(innerLeft + innerW - std::min(ts.x, innerW - statsW - 10), wp.y + 10));
+        ImGui::Text("%s", titleText.c_str());
+        ImGui::SetCursorScreenPos(ImVec2(innerLeft + statsW + 10, wp.y + 34));
+        drawDeckOverviewBar(d, innerW - statsW - 10, 22.0f);
+    }
+
+    // ---- Deck Body: 3 vertical zones (Pads/FX/Loop | Jog+Transport | Pitch Fader) ----
+    const float bodyTop = wp.y + hdrH + 14.0f;
+    const float bodyH = height - hdrH - 22.0f;
+    const float pitchW = 48.0f;
+    const float jogR = std::clamp(std::min(bodyH * 0.37f, width * 0.165f), 64.0f, 92.0f);
+    const float jogColW = jogR * 2.0f + 22.0f;
+    const float padColW = std::max(150.0f, width - pitchW - jogColW - 22.0f);
+
+    float xPad, xJog, xPitch;
+    if (!isRight) {
+        xPad = wp.x + 10.0f;
+        xJog = xPad + padColW + 6.0f;
+        xPitch = wp.x + width - pitchW - 8.0f;
+    } else {
+        xPitch = wp.x + 8.0f;
+        xJog = xPitch + pitchW + 6.0f;
+        xPad = wp.x + width - padColW - 10.0f;
+    }
+
+    // --- Zone 1: PADS + FX KNOBS + LOOP ---
+    ImGui::SetCursorScreenPos(ImVec2(xPad, bodyTop));
+    ImGui::BeginGroup();
+    {
+        // PADS header + mode tabs
+        ImGui::TextDisabled("PADS");
+        const char* pModes[] = {"HOTCUE", "ROLLS", "LOOPS", "LOAD"};
+        float tabW = (padColW - 12.0f) / 4.0f;
+        for (int m = 0; m < 4; ++m) {
+            if (m > 0) ImGui::SameLine(0, 4);
+            char mid[16]; std::snprintf(mid, sizeof(mid), "##pm%d", m);
+            if (ui::HardwareButton(mid, pModes[m], ImVec2(tabW, 20), ui.padMode == m, kDeckCol[d])) {
+                if (m == 3) {
+                    auto p = openAudioFileDialog(static_cast<HWND>(hwnd_));
+                    if (!p.empty()) startLoadAsync(d, p);
+                } else {
+                    ui.padMode = m;
+                }
+            }
+        }
+        ImGui::Dummy(ImVec2(0, 3));
+        // 4 Performance Pads
+        float padW = (padColW - 12.0f) / 4.0f;
+        for (int i = 0; i < 4; ++i) {
+            if (i > 0) ImGui::SameLine(0, 4);
+            char pid[16], plbl[24];
+            std::snprintf(pid, sizeof(pid), "##pad%d", i);
+            bool active = false;
+            if (ui.padMode == 0) {
+                active = deck.hasHotCue(i);
+                std::snprintf(plbl, sizeof(plbl), active ? "CUE %d*" : "CUE %d", i + 1);
+            } else if (ui.padMode == 1) {
+                const char* rlbl[] = {"1/4", "1/2", "1", "2"};
+                std::snprintf(plbl, sizeof(plbl), "ROLL %s", rlbl[i]);
+            } else {
+                const char* llbl[] = {"1 B", "2 B", "4 B", "8 B"};
+                std::snprintf(plbl, sizeof(plbl), "%s", llbl[i]);
+                active = deck.loopActive() && ui.loopIdx == (i + 1);
+            }
+            if (ui::HardwareButton(pid, plbl, ImVec2(padW, 34), active, kPadCols[i])) {
+                if (ui.padMode == 0) {
+                    if (deck.hasHotCue(i)) deck.triggerHotCue(i);
+                    else                   deck.setHotCue(i);
+                } else if (ui.padMode == 1) {
+                    const double rb[] = {0.25, 0.5, 1.0, 2.0};
+                    deck.loopBeats(rb[i]);
+                } else {
+                    const double lb[] = {1.0, 2.0, 4.0, 8.0};
+                    ui.loopIdx = i + 1;
+                    deck.loopBeats(lb[i]);
+                }
+            }
+            if (ui.padMode == 0 && ImGui::IsItemClicked(1)) deck.clearHotCue(i);
+        }
+
+        ImGui::Dummy(ImVec2(0, 8));
+
+        // FX Knobs row (3 rotary knobs: FILTER, KEY, TRIM)
+        ImGui::TextDisabled("FX / COLOR");
+        float knobR = 19.0f;
+        float gap = std::max(8.0f, (padColW - knobR * 6.0f) / 3.0f);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gap * 0.4f);
+        if (ui::RotaryKnob("##flt", "FILTER", &ui.filter, -1.0f, 1.0f, 0.0f, knobR, kDeckCol[d], true))
+            engine_.strip(d).setFilter(ui.filter);
+        ImGui::SameLine(0, gap);
+        if (ui::RotaryKnob("##key", "KEY", &ui.keyShift, -12.0f, 12.0f, 0.0f, knobR, kDeckCol[d], true)) {
+            if (!ui.keyLock && ui.keyShift != 0.0f) { ui.keyLock = true; deck.setKeyLock(true); }
+            deck.setKeyShift(ui.keyShift);
+        }
+        ImGui::SameLine(0, gap);
+        if (ui::RotaryKnob("##trim", "GAIN", &ui.trimDb, -12.0f, 12.0f, 0.0f, knobR, kDeckCol[d], true))
+            engine_.strip(d).setTrimDb(ui.trimDb);
+
+        ImGui::Dummy(ImVec2(0, 8));
+
+        // LOOP controls: <  [ 4 ]  >
+        ImGui::TextDisabled("LOOP");
+        float loopBtnW = (padColW - 12.0f) / 3.0f;
+        if (ui::HardwareButton("##lprev", "<", ImVec2(loopBtnW * 0.7f, 28), false, kDeckCol[d])) {
+            ui.loopIdx = std::max(0, ui.loopIdx - 1);
+            if (deck.loopActive()) deck.loopBeats(kLoopBeats[ui.loopIdx]);
+        }
+        ImGui::SameLine(0, 4);
+        if (ui::HardwareButton("##ltog", kLoopLabels[ui.loopIdx], ImVec2(loopBtnW * 1.4f, 28),
+                               deck.loopActive(), IM_COL32(230, 165, 25, 255), IM_COL32(15, 16, 20, 255))) {
+            if (deck.loopActive()) deck.setLoopActive(false);
+            else                   deck.loopBeats(kLoopBeats[ui.loopIdx]);
+        }
+        ImGui::SameLine(0, 4);
+        if (ui::HardwareButton("##lnext", ">", ImVec2(loopBtnW * 0.7f, 28), false, kDeckCol[d])) {
+            ui.loopIdx = std::min(5, ui.loopIdx + 1);
+            if (deck.loopActive()) deck.loopBeats(kLoopBeats[ui.loopIdx]);
         }
     }
-    ImGui::PopStyleColor(2);
-    ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Button, ui.keyLock ? ImVec4(0.15f, 0.50f, 0.85f, 1.f) : ImVec4(0.18f, 0.20f, 0.26f, 1.f));
-    if (ImGui::Button("KEY LOCK", ImVec2(78, 34))) {
+    ImGui::EndGroup();
+
+    // --- Zone 2: JOG WHEEL + CUE / PLAY / SYNC ---
+    float jogDrawX = xJog + (jogColW - jogR * 2.0f) * 0.5f;
+    ImGui::SetCursorScreenPos(ImVec2(jogDrawX, bodyTop + 2.0f));
+    double angle = pos * (33.333 / 60.0) * 6.283185307179586; // 33.3 RPM vinyl rotation
+    float scrub = ui::JogWheel("##jog", jogR, angle, deck.isPlaying(), kDeckCol[d], "FREEDOM DJ", effBpm);
+    if (scrub != 0.0f && dur > 0.0) {
+        deck.seekSeconds(std::clamp(pos + scrub, 0.0, dur));
+    }
+
+    // Transport buttons under Jog Wheel: CUE | PLAY | SYNC
+    float btnY = bodyTop + jogR * 2.0f + 16.0f;
+    float tBtnW = (jogColW - 16.0f) / 3.0f;
+    ImGui::SetCursorScreenPos(ImVec2(xJog + 4.0f, btnY));
+    if (ui::HardwareButton("##cue", "CUE", ImVec2(tBtnW, 32), false, IM_COL32(225, 130, 20, 255))) {
+        deck.cue();
+    }
+    if (ImGui::IsItemClicked(1)) deck.setCue();
+    ImGui::SameLine(0, 4);
+    bool playing = deck.isPlaying();
+    if (ui::HardwareButton("##play", playing ? "PAUSE" : "PLAY", ImVec2(tBtnW, 32), playing, kDeckCol[d])) {
+        deck.togglePlay();
+    }
+    ImGui::SameLine(0, 4);
+    if (ui::HardwareButton("##sync", "SYNC", ImVec2(tBtnW, 32), false, kDeckCol[d])) {
+        if (engine_.sync(d)) ui.pitchPct = float((deck.rate() - 1.0) * 100.0);
+    }
+
+    // --- Zone 3: KEY LOCK ("Match") + VERTICAL PITCH FADER ---
+    ImGui::SetCursorScreenPos(ImVec2(xPitch + 4.0f, bodyTop + 2.0f));
+    if (ui::HardwareButton("##kl", "KEY", ImVec2(pitchW - 8.0f, 22), ui.keyLock, kDeckCol[d])) {
         ui.keyLock = !ui.keyLock;
         deck.setKeyLock(ui.keyLock);
     }
-    ImGui::PopStyleColor();
-
-    ImGui::Spacing();
-
-    // Pitch / Tempo slider + range + reset
-    ImGui::SetNextItemWidth(width - 175.0f);
-    if (ImGui::SliderFloat("Pitch", &ui.pitchPct, -ui.pitchRange, ui.pitchRange, "%+.2f%%")) {
+    ImGui::SetCursorScreenPos(ImVec2(xPitch + 8.0f, bodyTop + 30.0f));
+    float pitchFaderH = std::max(120.0f, bodyH - 58.0f);
+    if (ui::VerticalFader("##pitch", &ui.pitchPct, -ui.pitchRange, ui.pitchRange, 0.0f,
+                          pitchW - 16.0f, pitchFaderH, kDeckCol[d], true)) {
         deck.setRate(1.0 + ui.pitchPct / 100.0);
     }
-    ImGui::SameLine();
-    if (ImGui::SmallButton("0%")) { ui.pitchPct = 0.0f; deck.setRate(1.0); }
-    ImGui::SameLine();
-    char rngLbl[16];
-    std::snprintf(rngLbl, sizeof(rngLbl), "+/-%.0f%%", ui.pitchRange);
-    if (ImGui::SmallButton(rngLbl)) {
-        ui.pitchRange = (ui.pitchRange < 10.f) ? 16.f : (ui.pitchRange < 20.f ? 50.f : 8.f);
-    }
-
-    // Key Shift (active with Key Lock)
-    ImGui::BeginDisabled(!ui.keyLock);
-    ImGui::SetNextItemWidth(width - 175.0f);
-    if (ImGui::SliderFloat("Key", &ui.keyShift, -12.0f, 12.0f, "%+.1f st")) {
-        deck.setKeyShift(ui.keyShift);
-    }
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Reset##key")) { ui.keyShift = 0.0f; deck.setKeyShift(0.0); }
-    ImGui::EndDisabled();
-
-    ImGui::Separator();
-
-    // Auto-Loops
-    ImGui::TextUnformatted("LOOP:");
-    ImGui::SameLine();
-    const double beats[] = {0.5, 1, 2, 4, 8, 16};
-    const char* bLbl[] = {"1/2", "1", "2", "4", "8", "16"};
-    for (int i = 0; i < 6; ++i) {
-        if (ImGui::Button(bLbl[i], ImVec2(36, 24))) deck.loopBeats(beats[i]);
-        ImGui::SameLine();
-    }
-    bool lpOn = deck.loopActive();
-    ImGui::PushStyleColor(ImGuiCol_Button, lpOn ? ImVec4(0.85f, 0.65f, 0.05f, 1.f) : ImVec4(0.18f, 0.20f, 0.26f, 1.f));
-    if (ImGui::Button(lpOn ? "EXIT" : "OFF", ImVec2(48, 24))) deck.setLoopActive(false);
-    ImGui::PopStyleColor();
-
-    // Hot Cues (2 rows x 4 pads)
-    ImGui::TextDisabled("HOT CUES (click: set/jump, right-click: clear)");
-    float padW = (width - 16.0f - 18.0f) / 4.0f;
-    for (int i = 0; i < Deck::kHotCues; ++i) {
-        if (i % 4 != 0) ImGui::SameLine();
-        bool has = deck.hasHotCue(i);
-        ImVec4 col = has ? ImGui::ColorConvertU32ToFloat4(kHotCueCols[i]) : ImVec4(0.16f, 0.18f, 0.24f, 1.f);
-        ImGui::PushStyleColor(ImGuiCol_Button, col);
-        if (has) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.08f, 1.f));
-        char lbl[32];
-        if (has) std::snprintf(lbl, sizeof(lbl), "C%d %s##hc%d", i + 1, formatTime(deck.hotCueSeconds(i)).c_str(), i);
-        else     std::snprintf(lbl, sizeof(lbl), "CUE %d##hc%d", i + 1, i);
-        if (ImGui::Button(lbl, ImVec2(padW, 28))) {
-            if (has) deck.triggerHotCue(i);
-            else     deck.setHotCue(i);
-        }
-        if (ImGui::IsItemClicked(1)) deck.clearHotCue(i);
-        if (has) ImGui::PopStyleColor();
-        ImGui::PopStyleColor();
-    }
+    ImGui::SetCursorScreenPos(ImVec2(xPitch + 4.0f, bodyTop + 32.0f + pitchFaderH));
+    ImGui::TextDisabled("%+.1f%%", ui.pitchPct);
 
     ImGui::EndChild();
+    ImGui::PopStyleColor();
     ImGui::PopID();
 }
 
-void App::drawMixerPanel(float width, float height) {
-    ImGui::BeginChild("MixerPanel", ImVec2(width, height), true);
-    ImGui::TextDisabled("MIXER");
-    ImGui::SameLine(width - 96);
-    float gr = engine_.limiterReduction();
-    if (gr < 0.99f) {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 0.4f, 0.2f, 1.f));
-        ImGui::Text("LIM %.1fdB", 20.0f * std::log10(gr));
-        ImGui::PopStyleColor();
-    } else {
-        ImGui::TextDisabled("LIM OK");
+void App::drawCenterMixer(float width, float height) {
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.165f, 0.175f, 0.19f, 1.0f));
+    ImGui::BeginChild("Mixer", ImVec2(width, height), true, ImGuiWindowFlags_NoScrollbar);
+    ImVec2 wp = ImGui::GetWindowPos();
+
+    // Top AUDIO | VIDEO tabs
+    float tabW = (width - 12.0f) * 0.5f;
+    ImGui::SetCursorScreenPos(ImVec2(wp.x + 6, wp.y + 6));
+    if (ui::HardwareButton("##tabA", "AUDIO", ImVec2(tabW, 22), mixerTab_ == 0, IM_COL32(62, 66, 74, 255)))
+        mixerTab_ = 0;
+    ImGui::SameLine(0, 0);
+    if (ui::HardwareButton("##tabV", "VIDEO", ImVec2(tabW, 22), mixerTab_ == 1, IM_COL32(62, 66, 74, 255)))
+        mixerTab_ = 1;
+
+    const float faderTop = wp.y + 38.0f;
+    const float faderW = 30.0f;
+    const float faderH = std::clamp(height - 150.0f, 110.0f, 175.0f);
+
+    // Left Channel A Fader + PFL
+    ImGui::SetCursorScreenPos(ImVec2(wp.x + 12.0f, faderTop));
+    if (ui::VerticalFader("##fadA", &decks_[0].fader, 0.0f, 1.0f, 1.0f, faderW, faderH, kDeckCol[0], false))
+        engine_.strip(0).setFader(decks_[0].fader);
+    ImGui::SetCursorScreenPos(ImVec2(wp.x + 10.0f, faderTop + faderH + 8.0f));
+    if (ui::HardwareButton("##pflA", "CUE", ImVec2(faderW + 4.0f, 24), decks_[0].pfl, kDeckCol[0])) {
+        decks_[0].pfl = !decks_[0].pfl;
+        engine_.strip(0).setCue(decks_[0].pfl);
     }
 
-    float colW = (width - 28.0f) * 0.5f;
-    auto drawStrip = [&](int d) {
-        auto& ui = decks_[d];
-        auto& st = engine_.strip(d);
-        ImGui::PushID(100 + d);
-        ImGui::BeginGroup();
-        ImGui::PushStyleColor(ImGuiCol_Text, kDeckVec4[d]);
-        ImGui::Text("CH %c", char('A' + d));
-        ImGui::PopStyleColor();
+    // Right Channel B Fader + PFL
+    float rightFX = wp.x + width - faderW - 12.0f;
+    ImGui::SetCursorScreenPos(ImVec2(rightFX, faderTop));
+    if (ui::VerticalFader("##fadB", &decks_[1].fader, 0.0f, 1.0f, 1.0f, faderW, faderH, kDeckCol[1], false))
+        engine_.strip(1).setFader(decks_[1].fader);
+    ImGui::SetCursorScreenPos(ImVec2(rightFX - 2.0f, faderTop + faderH + 8.0f));
+    if (ui::HardwareButton("##pflB", "CUE", ImVec2(faderW + 4.0f, 24), decks_[1].pfl, kDeckCol[1])) {
+        decks_[1].pfl = !decks_[1].pfl;
+        engine_.strip(1).setCue(decks_[1].pfl);
+    }
 
-        ImGui::SetNextItemWidth(colW - 6);
-        if (ImGui::SliderFloat("##trim", &ui.trimDb, -12.f, 12.f, "Trim %+.1f")) st.setTrimDb(ui.trimDb);
+    // Center area between faders
+    float centerLeft = wp.x + faderW + 20.0f;
+    float centerW = width - (faderW + 20.0f) * 2.0f;
 
-        auto eqRow = [&](const char* name, float& val, bool& kill, ChannelStrip::Band band) {
-            ImGui::SetNextItemWidth(colW - 36);
-            char id[16]; std::snprintf(id, sizeof(id), "##%s", name);
-            if (ImGui::SliderFloat(id, &val, -24.f, 6.f, "%s %+.0f")) st.setEqDb(band, val);
-            if (ImGui::IsItemClicked(1)) { val = 0.f; st.setEqDb(band, 0.f); }
-            ImGui::SameLine();
-            ImGui::PushStyleColor(ImGuiCol_Button, kill ? ImVec4(0.85f, 0.18f, 0.22f, 1.f) : ImVec4(0.18f, 0.20f, 0.26f, 1.f));
-            char kid[16]; std::snprintf(kid, sizeof(kid), "K##k%s", name);
-            if (ImGui::Button(kid, ImVec2(24, 0))) { kill = !kill; st.setEqKill(band, kill); }
-            ImGui::PopStyleColor();
+    if (mixerTab_ == 0) {
+        // 3-Band EQ Knobs for A (left) | Stereo LED VU Meter (center) | 3-Band EQ Knobs for B (right)
+        float knobR = 15.5f;
+        float rowGap = 48.0f;
+        float colAX = centerLeft + 4.0f;
+        float colBX = centerLeft + centerW - knobR * 2.0f - 4.0f;
+        float ledX  = centerLeft + centerW * 0.5f - 11.0f;
+
+        auto eqCol = [&](int d, float x) {
+            auto& u = decks_[d];
+            auto& st = engine_.strip(d);
+            ImGui::PushID(200 + d);
+            ImGui::SetCursorScreenPos(ImVec2(x, faderTop));
+            if (ui::RotaryKnob("##hi", "HIGH", &u.eqHigh, -24.f, 6.f, 0.f, knobR, kDeckCol[d], true, u.killHigh))
+                st.setEqDb(ChannelStrip::High, u.eqHigh);
+            ImGui::SetCursorScreenPos(ImVec2(x, faderTop + rowGap));
+            if (ui::RotaryKnob("##mid", "MID", &u.eqMid, -24.f, 6.f, 0.f, knobR, kDeckCol[d], true, u.killMid))
+                st.setEqDb(ChannelStrip::Mid, u.eqMid);
+            ImGui::SetCursorScreenPos(ImVec2(x, faderTop + rowGap * 2.0f));
+            if (ui::RotaryKnob("##low", "LOW", &u.eqLow, -24.f, 6.f, 0.f, knobR, kDeckCol[d], true, u.killLow))
+                st.setEqDb(ChannelStrip::Low, u.eqLow);
+            ImGui::PopID();
         };
-        eqRow("HI",  ui.eqHigh, ui.killHigh, ChannelStrip::High);
-        eqRow("MID", ui.eqMid,  ui.killMid,  ChannelStrip::Mid);
-        eqRow("LOW", ui.eqLow,  ui.killLow,  ChannelStrip::Low);
+        eqCol(0, colAX);
+        eqCol(1, colBX);
 
-        ImGui::SetNextItemWidth(colW - 6);
-        if (ImGui::SliderFloat("##flt", &ui.filter, -1.f, 1.f, "FLT %+.2f")) st.setFilter(ui.filter);
-        if (ImGui::IsItemClicked(1)) { ui.filter = 0.f; st.setFilter(0.f); }
-
-        ImGui::PushStyleColor(ImGuiCol_Button, ui.pfl ? ImVec4(0.0f, 0.65f, 0.85f, 1.f) : ImVec4(0.18f, 0.20f, 0.26f, 1.f));
-        if (ImGui::Button("PFL", ImVec2(colW - 6, 22))) { ui.pfl = !ui.pfl; st.setCue(ui.pfl); }
-        ImGui::PopStyleColor();
-
-        // Channel Fader + VU side by side
-        float faderH = 84.0f;
-        if (ImGui::VSliderFloat("##fader", ImVec2(28, faderH), &ui.fader, 0.f, 1.f, "")) st.setFader(ui.fader);
-        ImGui::SameLine();
-        drawVuMeter(ui.vuSmooth, 14, faderH);
-        if (d == 0) {
-            ImGui::SameLine(0, 10);
-            drawVuMeter(masterVuSmooth_, 14, faderH);
-        }
-
-        ImGui::EndGroup();
-        ImGui::PopID();
-    };
-
-    drawStrip(0);
-    ImGui::SameLine(0, 10);
-    drawStrip(1);
-
-    ImGui::Separator();
-
-    // Master & Headphones
-    ImGui::SetNextItemWidth(width - 80);
-    if (ImGui::SliderFloat("Master", &masterGain_, 0.f, 1.25f, "%.0f%%")) engine_.setMasterGain(masterGain_);
-    ImGui::SetNextItemWidth(width - 80);
-    if (ImGui::SliderFloat("CueMix", &phonesMix_, 0.f, 1.f, "%.2f")) engine_.setHeadphoneMix(phonesMix_);
-
-    // Crossfader
-    ImGui::SetNextItemWidth(width - 16);
-    if (ImGui::SliderFloat("##xf", &crossfader_, 0.f, 1.f, "A  <---  XFADER (%.2f)  --->  B")) {
-        engine_.setCrossfader(crossfader_);
+        // Stereo LED VU meters in the center
+        ImGui::SetCursorScreenPos(ImVec2(ledX, faderTop + 4.0f));
+        ui::LedMeter(decks_[0].vuSmooth, 10.0f, faderH - 12.0f, 12);
+        ImGui::SetCursorScreenPos(ImVec2(ledX + 12.0f, faderTop + 4.0f));
+        ui::LedMeter(decks_[1].vuSmooth, 10.0f, faderH - 12.0f, 12);
+    } else {
+        // VIDEO preview placeholder (Phase 10)
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 vp0(centerLeft + 4, faderTop + 10);
+        ImVec2 vp1(centerLeft + centerW - 4, faderTop + 105);
+        dl->AddRectFilled(vp0, vp1, IM_COL32(10, 12, 15, 255), 3.0f);
+        dl->AddRect(vp0, vp1, IM_COL32(60, 65, 75, 255), 3.0f);
+        ImVec2 ts = ImGui::CalcTextSize("VIDEO ENGINE (PHASE 10)");
+        dl->AddText(ImVec2((vp0.x + vp1.x - ts.x) * 0.5f, (vp0.y + vp1.y - ts.y) * 0.5f),
+                    IM_COL32(130, 140, 155, 220), "VIDEO ENGINE (PHASE 10)");
     }
-    if (ImGui::IsItemClicked(1)) { crossfader_ = 0.5f; engine_.setCrossfader(0.5f); }
-    ImGui::SetNextItemWidth(width - 16);
-    if (ImGui::Combo("##xfcurve", &crossfaderCurve_, kCurveLabels, 3)) {
-        engine_.setCrossfaderCurve(CrossfaderCurve(crossfaderCurve_));
+
+    // Bottom Crossfader
+    float xfW = width - 24.0f;
+    ImGui::SetCursorScreenPos(ImVec2(wp.x + 12.0f, wp.y + height - 42.0f));
+    if (ui::HorizontalCrossfader("##xfader", &crossfader_, xfW, 30.0f, kDeckCol[0], kDeckCol[1])) {
+        engine_.setCrossfader(crossfader_);
     }
 
     ImGui::EndChild();
+    ImGui::PopStyleColor();
 }
 
-void App::drawBrowserPanel(float width, float height) {
-    ImGui::BeginChild("BrowserPanel", ImVec2(width, height), true);
+void App::drawBrowser(float width, float height) {
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2, 0));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.085f, 0.095f, 1.0f));
 
-    if (ImGui::Button("Up")) {
-        if (currentDir_.has_parent_path()) scanFolder(currentDir_.parent_path());
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Music")) scanFolder(defaultMusicDir());
-    ImGui::SameLine();
-    if (ImGui::Button("Test WAVs") && std::filesystem::exists("d:/freedomdj/tests/data"))
-        scanFolder("d:/freedomdj/tests/data");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(width * 0.42f);
-    if (ImGui::InputText("##path", pathBuf_, sizeof(pathBuf_), ImGuiInputTextFlags_EnterReturnsTrue)) {
-        scanFolder(std::filesystem::path(pathBuf_));
-    }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(width * 0.25f);
-    ImGui::InputTextWithHint("##search", "Filter tracks...", searchBuf_, sizeof(searchBuf_));
+    const float col1W = std::clamp(width * 0.16f, 175.0f, 230.0f);
+    const float col3W = std::clamp(width * 0.22f, 210.0f, 290.0f);
+    const float col4W = std::clamp(width * 0.18f, 180.0f, 250.0f);
+    const float col2W = std::max(240.0f, width - col1W - col3W - col4W - 6.0f);
 
+    // ---- Column 1: Folders Tree ----
+    ImGui::BeginChild("FoldersPane", ImVec2(col1W, height), true);
+    ImGui::TextUnformatted("Local Music");
     ImGui::Separator();
+    auto navItem = [&](const char* label, const std::filesystem::path& p, ImVec4 col) {
+        ImGui::PushStyleColor(ImGuiCol_Text, col);
+        bool sel = (currentDir_ == p);
+        if (ImGui::Selectable(label, sel)) scanFolder(p);
+        ImGui::PopStyleColor();
+    };
+    navItem("  Music", knownDir(FOLDERID_Music, "C:/"), ImVec4(0.30f, 0.78f, 1.0f, 1.f));
+    navItem("  Desktop", knownDir(FOLDERID_Desktop, "C:/"), ImVec4(0.82f, 0.85f, 0.90f, 1.f));
+    navItem("  Downloads", knownDir(FOLDERID_Downloads, "C:/"), ImVec4(0.82f, 0.85f, 0.90f, 1.f));
+    if (std::filesystem::exists("d:/freedomdj/tests/data"))
+        navItem("  Test WAVs", "d:/freedomdj/tests/data", ImVec4(1.0f, 0.78f, 0.30f, 1.f));
 
-    ImGui::BeginChild("BrowserList", ImVec2(0, 0), false);
-    if (ImGui::BeginTable("Files", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY)) {
-        ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, 60.0f);
-        ImGui::TableSetupColumn("Load", ImGuiTableColumnFlags_WidthFixed, 90.0f);
+    ImGui::Spacing();
+    ImGui::TextDisabled("Drives");
+    for (const auto& drv : drives_) {
+        std::string lbl = "  " + drv;
+        if (ImGui::Selectable(lbl.c_str(), currentDir_ == std::filesystem::path(drv)))
+            scanFolder(drv);
+    }
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+
+    // ---- Column 2: Track List ----
+    ImGui::BeginChild("TrackListPane", ImVec2(col2W, height), true);
+    if (ImGui::SmallButton("Up") && currentDir_.has_parent_path()) scanFolder(currentDir_.parent_path());
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(col2W * 0.48f);
+    ImGui::InputTextWithHint("##search", "Search tracks...", searchBuf_, sizeof(searchBuf_));
+    ImGui::SameLine();
+    ImGui::TextDisabled("%d items | %s", int(dirEntries_.size()), currentDir_.filename().string().c_str());
+
+    if (ImGui::BeginTable("TracksTbl", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV)) {
+        ImGui::TableSetupColumn("Title", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Format", ImGuiTableColumnFlags_WidthFixed, 54.0f);
+        ImGui::TableSetupColumn("Deck", ImGuiTableColumnFlags_WidthFixed, 64.0f);
+        ImGui::TableSetupColumn("+", ImGuiTableColumnFlags_WidthFixed, 28.0f);
         ImGui::TableHeadersRow();
 
         int idx = 0;
         for (const auto& entry : dirEntries_) {
             std::string name = entry.path().filename().string();
             bool isDir = entry.is_directory();
-            if (!isDir && !containsCaseInsensitive(name, searchBuf_)) continue;
+            if (!isDir && !containsCI(name, searchBuf_)) continue;
 
             ImGui::TableNextRow();
             ImGui::PushID(idx++);
-
             ImGui::TableSetColumnIndex(0);
             if (isDir) {
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.40f, 1.0f));
                 if (ImGui::Selectable(("[DIR] " + name).c_str(), false, ImGuiSelectableFlags_AllowDoubleClick)) {
                     if (ImGui::IsMouseDoubleClicked(0)) {
                         auto target = entry.path();
-                        ImGui::PopStyleColor();
-                        ImGui::PopID();
+                        ImGui::PopStyleColor(); ImGui::PopID();
                         scanFolder(target);
                         break;
                     }
                 }
                 ImGui::PopStyleColor();
             } else {
-                if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick)) {
+                bool sel = (selectedFile_ == entry.path());
+                if (ImGui::Selectable(name.c_str(), sel, ImGuiSelectableFlags_AllowDoubleClick)) {
+                    selectedFile_ = entry.path();
                     if (ImGui::IsMouseDoubleClicked(0)) {
-                        // Load to whichever deck is not currently playing, default A.
-                        int targetDeck = engine_.deck(0).isPlaying() && !engine_.deck(1).isPlaying() ? 1 : 0;
-                        startLoadAsync(targetDeck, entry.path().string());
+                        int target = engine_.deck(0).isPlaying() && !engine_.deck(1).isPlaying() ? 1 : 0;
+                        startLoadAsync(target, entry.path().string());
                     }
                 }
             }
-
             ImGui::TableSetColumnIndex(1);
-            ImGui::TextDisabled("%s", isDir ? "Folder" : entry.path().extension().string().c_str());
+            ImGui::TextDisabled("%s", isDir ? "DIR" : entry.path().extension().string().c_str());
 
             ImGui::TableSetColumnIndex(2);
             if (!isDir) {
-                if (ImGui::SmallButton("Deck A")) startLoadAsync(0, entry.path().string());
+                ImGui::PushStyleColor(ImGuiCol_Button, kDeckVec4[0]);
+                if (ImGui::SmallButton("A")) startLoadAsync(0, entry.path().string());
+                ImGui::PopStyleColor();
                 ImGui::SameLine();
-                if (ImGui::SmallButton("Deck B")) startLoadAsync(1, entry.path().string());
+                ImGui::PushStyleColor(ImGuiCol_Button, kDeckVec4[1]);
+                if (ImGui::SmallButton("B")) startLoadAsync(1, entry.path().string());
+                ImGui::PopStyleColor();
             }
-
+            ImGui::TableSetColumnIndex(3);
+            if (!isDir && ImGui::SmallButton("+")) sidelist_.push_back(entry.path());
             ImGui::PopID();
         }
         ImGui::EndTable();
     }
     ImGui::EndChild();
 
+    ImGui::SameLine();
+
+    // ---- Column 3: SIDEVIEW ----
+    ImGui::BeginChild("SideviewPane", ImVec2(col3W, height), true);
+    ImGui::TextUnformatted("SIDEVIEW");
+    ImGui::Separator();
+
+    ImGui::BeginChild("SideContent", ImVec2(0, height - 56.0f), false);
+    if (sideviewTab_ == 0) {
+        if (sidelist_.empty()) {
+            ImGui::Dummy(ImVec2(0, 30));
+            ImGui::TextDisabled("Click '+' on any track to");
+            ImGui::TextDisabled("add it to the Sidelist.");
+        } else {
+            for (int i = 0; i < int(sidelist_.size()); ++i) {
+                ImGui::PushID(500 + i);
+                if (ImGui::SmallButton("A")) startLoadAsync(0, sidelist_[i].string());
+                ImGui::SameLine();
+                if (ImGui::SmallButton("B")) startLoadAsync(1, sidelist_[i].string());
+                ImGui::SameLine();
+                ImGui::TextUnformatted(sidelist_[i].filename().string().c_str());
+                ImGui::PopID();
+            }
+        }
+    } else {
+        const char* tabNames[] = {"Sidelist", "Sampler (Phase 7)", "Automix (Phase 12)", "Karaoke (Phase 11)"};
+        ImGui::Dummy(ImVec2(0, 30));
+        ImGui::TextDisabled("%s", tabNames[sideviewTab_]);
+    }
     ImGui::EndChild();
+
+    const char* sTabs[] = {"Sidelist", "Sampler", "Automix", "Karaoke"};
+    float stW = (col3W - 20.0f) / 4.0f;
+    for (int t = 0; t < 4; ++t) {
+        if (t > 0) ImGui::SameLine(0, 2);
+        char tid[16]; std::snprintf(tid, sizeof(tid), "##sv%d", t);
+        if (ui::HardwareButton(tid, sTabs[t], ImVec2(stW, 20), sideviewTab_ == t, IM_COL32(60, 65, 75, 255)))
+            sideviewTab_ = t;
+    }
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+
+    // ---- Column 4: Track Info ----
+    ImGui::BeginChild("InfoPane", ImVec2(col4W, height), true);
+    ImGui::TextDisabled("TRACK INFO");
+    ImGui::Separator();
+    if (!selectedFile_.empty()) {
+        ImGui::TextWrapped("%s", selectedFile_.filename().string().c_str());
+        ImGui::Spacing();
+        ImGui::TextDisabled("Format: %s", selectedFile_.extension().string().c_str());
+        ImGui::Spacing();
+        if (ui::HardwareButton("##infA", "LOAD DECK A", ImVec2(col4W - 16, 26), true, kDeckCol[0]))
+            startLoadAsync(0, selectedFile_.string());
+        ImGui::Dummy(ImVec2(0, 4));
+        if (ui::HardwareButton("##infB", "LOAD DECK B", ImVec2(col4W - 16, 26), true, kDeckCol[1]))
+            startLoadAsync(1, selectedFile_.string());
+    } else {
+        ImGui::TextDisabled("Select a track in the");
+        ImGui::TextDisabled("browser to inspect or load.");
+        ImGui::Spacing();
+        ImGui::TextDisabled("Shortcuts:");
+        ImGui::TextDisabled("Deck A: Q Play, W Cue, E Sync");
+        ImGui::TextDisabled("Deck B: P Play, O Cue, I Sync");
+    }
+    ImGui::EndChild();
+
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+}
+
+void App::drawSettingsPopup() {
+    if (openSettings_) {
+        ImGui::OpenPopup("Audio Settings");
+        openSettings_ = false;
+    }
+    ImGui::SetNextWindowSize(ImVec2(420, 240), ImGuiCond_FirstUseEver);
+    if (ImGui::BeginPopupModal("Audio Settings", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("Audio Output Driver (Windows Native)");
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        std::string curLabel = selectedBackend_ == 0 ? "WASAPI (Default)" : ("ASIO: " + asioDrivers_[selectedBackend_ - 1]);
+        if (ImGui::BeginCombo("Driver", curLabel.c_str())) {
+            if (ImGui::Selectable("WASAPI (Default)", selectedBackend_ == 0)) {
+                selectedBackend_ = 0; startAudioBackend();
+            }
+            for (int i = 0; i < int(asioDrivers_.size()); ++i) {
+                std::string lbl = "ASIO: " + asioDrivers_[i];
+                if (ImGui::Selectable(lbl.c_str(), selectedBackend_ == i + 1)) {
+                    selectedBackend_ = i + 1; startAudioBackend();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::Combo("Buffer Size", &bufferSizeIdx_, kBufferLabels, 4)) startAudioBackend();
+        if (ImGui::Combo("Crossfader Curve", &crossfaderCurve_, kCurveLabels, 3))
+            engine_.setCrossfaderCurve(CrossfaderCurve(crossfaderCurve_));
+        if (ImGui::SliderFloat("Headphone Cue/Master Mix", &phonesMix_, 0.f, 1.f))
+            engine_.setHeadphoneMix(phonesMix_);
+        if (ImGui::SliderFloat("Headphone Volume", &phonesGain_, 0.f, 1.2f))
+            engine_.setHeadphoneGain(phonesGain_);
+
+        ImGui::Spacing();
+        ImGui::TextColored(audioOk_ ? ImVec4(0.35f, 0.9f, 0.55f, 1.f) : ImVec4(1.f, 0.35f, 0.35f, 1.f),
+                           "Status: %s", audioStatus_.c_str());
+        ImGui::Spacing();
+        if (ImGui::Button("Close", ImVec2(120, 28))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
 }
 
 } // namespace fdj

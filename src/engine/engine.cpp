@@ -15,6 +15,7 @@ Engine::Engine() {
     }
     sampler_.init(kSampleRate);
     cueBuf_.assign(size_t(kMaxBlock) * 2, 0.f);
+    sandboxBuf_.assign(size_t(kMaxBlock) * 2, 0.f);
     splitPhonesBuf_.assign(size_t(kMaxBlock) * 2, 0.f);
     limiter_.init(kSampleRate);
 }
@@ -58,6 +59,45 @@ bool Engine::startAsio(const std::string& driver, unsigned bufferFrames, bool mo
         });
 }
 
+void Engine::setSandbox(bool on) {
+    if (on == sandbox_.load()) return;
+    if (on) {
+        // Pick the loudest currently playing deck to continue on the live Master output.
+        int live = (crossfader_.load() <= 0.5f) ? 0 : 1;
+        if (!decks_[live].isPlaying() && decks_[1 - live].isPlaying()) live = 1 - live;
+        const Track* src = decks_[live].track();
+        if (src) {
+            auto copy = std::make_unique<Track>(*src);
+            double pos = decks_[live].positionSeconds();
+            double rate = decks_[live].rate();
+            bool kl = decks_[live].keyLock();
+            sandboxDeck_.load(std::move(copy));
+            sandboxDeck_.setRate(rate);
+            sandboxDeck_.setKeyLock(kl);
+            sandboxDeck_.seekSeconds(pos);
+            if (decks_[live].isPlaying()) sandboxDeck_.play();
+        }
+        sandbox_.store(true);
+    } else {
+        sandbox_.store(false);
+        sandboxDeck_.pause();
+    }
+}
+
+bool Engine::playAnnouncement(const std::string& wavPath, bool pflOnly, float volume) {
+    auto t = loadTrack(wavPath, kSampleRate);
+    if (!t) return false;
+    annPlaying_.store(false);
+    annPos_.store(0);
+    annPflOnly_.store(pflOnly);
+    annGain_.store(volume);
+    const Track* raw = t.get();
+    annOwned_.push_back(std::move(t));
+    annTrack_.store(raw);
+    annPlaying_.store(true);
+    return true;
+}
+
 bool Engine::sync(int d) {
     Deck& me = decks_[d];
     Deck& other = decks_[1 - d];
@@ -88,7 +128,14 @@ void Engine::renderBuses(float* master, float* phones, unsigned frames) {
 }
 
 void Engine::renderChunk(float* master, float* phones, unsigned frames) {
-    std::memset(master, 0, sizeof(float) * frames * 2);
+    const bool inSandbox = sandbox_.load();
+    float* mixDest = inSandbox ? sandboxBuf_.data() : master;
+    std::memset(mixDest, 0, sizeof(float) * frames * 2);
+    if (inSandbox) {
+        std::memset(master, 0, sizeof(float) * frames * 2);
+        sandboxDeck_.render(master, frames, 1.0f);
+    }
+
     float xa, xb; crossfaderGains(xa, xb);
     const float xf[kDecks] = {xa, xb};
 
@@ -112,13 +159,32 @@ void Engine::renderChunk(float* master, float* phones, unsigned frames) {
         float g = g0;
         for (unsigned i = 0; i < frames; ++i) {
             g += step;
-            master[2 * i]     += b[2 * i] * g;
-            master[2 * i + 1] += b[2 * i + 1] * g;
+            mixDest[2 * i]     += b[2 * i] * g;
+            mixDest[2 * i + 1] += b[2 * i + 1] * g;
         }
         lastGain_[d] = target;
     }
 
-    sampler_.render(master, frames);
+    sampler_.render(mixDest, frames);
+
+    // Announcement / ShoutOut bus
+    if (annPlaying_.load()) {
+        const Track* at = annTrack_.load();
+        if (at) {
+            size_t ap = annPos_.load();
+            const size_t tot = at->frames();
+            const float ag = annGain_.load();
+            float* dst = (annPflOnly_.load() && phones) ? cueBuf_.data() : master;
+            if (annPflOnly_.load()) anyCue = true;
+            for (unsigned i = 0; i < frames; ++i) {
+                if (ap >= tot) { annPlaying_.store(false); break; }
+                dst[2 * i]     += at->samples[2 * ap] * ag;
+                dst[2 * i + 1] += at->samples[2 * ap + 1] * ag;
+                ++ap;
+            }
+            annPos_.store(ap);
+        }
+    }
 
     const float m = master_.load();
     for (unsigned i = 0; i < frames * 2; ++i) master[i] *= m;
@@ -129,10 +195,16 @@ void Engine::renderChunk(float* master, float* phones, unsigned frames) {
     masterPeak_.store(peak);
 
     if (phones) {
-        const float mix = anyCue ? std::clamp(phonesMix_.load(), 0.f, 1.f) : 1.0f;
         const float pg = phonesGain_.load();
-        for (unsigned i = 0; i < frames * 2; ++i)
-            phones[i] = std::clamp((cueBuf_[i] * (1.f - mix) + master[i] * mix) * pg, -1.f, 1.f);
+        if (inSandbox) {
+            // In Sandbox Mode, headphones hear the experimental sandbox mix!
+            for (unsigned i = 0; i < frames * 2; ++i)
+                phones[i] = std::clamp(sandboxBuf_[i] * pg, -1.f, 1.f);
+        } else {
+            const float mix = anyCue ? std::clamp(phonesMix_.load(), 0.f, 1.f) : 1.0f;
+            for (unsigned i = 0; i < frames * 2; ++i)
+                phones[i] = std::clamp((cueBuf_[i] * (1.f - mix) + master[i] * mix) * pg, -1.f, 1.f);
+        }
     }
 }
 

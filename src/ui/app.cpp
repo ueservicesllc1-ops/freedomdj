@@ -14,6 +14,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
+#include <fstream>
 #include <thread>
 
 namespace fdj {
@@ -93,6 +95,28 @@ bool containsCI(const std::string& hay, const char* needle) {
     std::transform(h.begin(), h.end(), h.begin(), [](unsigned char c) { return char(std::tolower(c)); });
     std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return char(std::tolower(c)); });
     return h.find(n) != std::string::npos;
+}
+
+std::vector<LyricLine> loadLrcForTrack(const std::string& trackPath) {
+    std::vector<LyricLine> out;
+    auto lrcPath = std::filesystem::path(trackPath);
+    lrcPath.replace_extension(".lrc");
+    std::ifstream in(lrcPath);
+    if (!in) return out;
+    std::string line;
+    while (std::getline(in, line)) {
+        // Parse [mm:ss.xx] text
+        size_t lb = line.find('['), rb = line.find(']');
+        if (lb == std::string::npos || rb == std::string::npos || rb <= lb + 4) continue;
+        int mm = 0; double ss = 0.0;
+        if (std::sscanf(line.c_str() + lb + 1, "%d:%lf", &mm, &ss) == 2) {
+            std::string txt = line.substr(rb + 1);
+            while (!txt.empty() && (txt.front() == ' ' || txt.front() == '\t')) txt.erase(txt.begin());
+            if (!txt.empty()) out.push_back({mm * 60.0 + ss, txt});
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.timeSec < b.timeSec; });
+    return out;
 }
 
 } // namespace
@@ -263,6 +287,7 @@ void App::pollPendingLoads() {
         ui.path = r.path;
         ui.title = std::filesystem::path(r.path).stem().string();
         ui.analysis = std::move(r.analysis);
+        ui.lyrics = loadLrcForTrack(r.path);
         ui.pitchPct = 0.0f;
         engine_.deck(r.deck).load(std::move(r.track));
         engine_.deck(r.deck).setRate(1.0);
@@ -444,10 +469,83 @@ void App::updateAutomix(float dt) {
     }
 }
 
+void App::runScheduledAction(const ScheduledEvent& ev) {
+    switch (ev.action) {
+    case 0: engine_.sampler().trigger(std::clamp(ev.paramInt, 0, Sampler::kPads - 1)); break;
+    case 1: triggerAutomixNow(); break;
+    case 2: automixOn_ = true; break;
+    case 3:
+        if (!ev.paramStr.empty()) {
+            std::snprintf(shoutText_, sizeof(shoutText_), "%s", ev.paramStr.c_str());
+            generateShoutOutAsync(true, false);
+        }
+        break;
+    case 4:
+        videoOverlayText_ = ev.paramStr;
+        videoOverlayTimer_ = 8.0f;
+        break;
+    }
+}
+
+void App::updateScheduler(float dt) {
+    if (videoOverlayTimer_ > 0.0f) {
+        videoOverlayTimer_ -= dt;
+        if (videoOverlayTimer_ <= 0.0f) videoOverlayText_.clear();
+    }
+    if (!schedulerRunning_) return;
+    schedulerClock_ += dt;
+    bool anyPending = false;
+    for (auto& ev : events_) {
+        if (!ev.fired) {
+            if (schedulerClock_ >= ev.triggerInSec) {
+                ev.fired = true;
+                runScheduledAction(ev);
+            } else {
+                anyPending = true;
+            }
+        }
+    }
+    if (!anyPending) schedulerRunning_ = false;
+}
+
+void App::generateShoutOutAsync(bool playAfter, bool pflOnly) {
+    if (shoutGenerating_.exchange(true)) return;
+    shoutStatus_ = "Generating voice...";
+    std::string text = shoutText_;
+    int rate = shoutRate_;
+    float vol = shoutVol_;
+    std::thread([this, text, rate, vol, playAfter, pflOnly]() {
+        // Escape single quotes for PowerShell System.Speech TTS
+        std::string esc;
+        for (char c : text) {
+            if (c == '\'') esc += "''";
+            else if (c != '\r' && c != '\n') esc += c;
+        }
+        std::string wavPath = "d:/freedomdj/shoutout.wav";
+        std::string cmd = "powershell -NoProfile -WindowStyle Hidden -Command \""
+                          "Add-Type -AssemblyName System.Speech; "
+                          "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                          "$s.Rate = " + std::to_string(rate) + "; "
+                          "$s.SetOutputToWaveFile('" + wavPath + "'); "
+                          "$s.Speak('" + esc + "'); $s.Dispose()\"";
+        int rc = std::system(cmd.c_str());
+        if (rc == 0 && std::filesystem::exists(wavPath)) {
+            shoutReady_ = true;
+            shoutStatus_ = "Ready!";
+            if (playAfter) engine_.playAnnouncement(wavPath, pflOnly, vol);
+        } else {
+            shoutStatus_ = "TTS failed";
+        }
+        shoutGenerating_.store(false);
+    }).detach();
+}
+
 void App::render(float width, float height) {
     pollPendingLoads();
     handleShortcuts();
-    updateAutomix(ImGui::GetIO().DeltaTime);
+    float dt = ImGui::GetIO().DeltaTime;
+    updateAutomix(dt);
+    updateScheduler(dt);
 
     for (int d = 0; d < 2; ++d) {
         float pk = engine_.strip(d).peak();
@@ -488,6 +586,8 @@ void App::render(float width, float height) {
     drawBrowser(width, browserH);
     drawSettingsPopup();
     drawBpmEditorPopup();
+    drawShoutOutPopup();
+    drawEventSchedulerPopup();
 
     if (showVideoOut_) {
         ImGui::SetNextWindowSize(ImVec2(800, 460), ImGuiCond_FirstUseEver);
@@ -499,6 +599,12 @@ void App::render(float width, float height) {
                                       reinterpret_cast<ImTextureID>(videoSrvs_[0]),
                                       reinterpret_cast<ImTextureID>(videoSrvs_[1]),
                                       crossfader_, videoTransition_);
+            if (!videoOverlayText_.empty()) {
+                ImDrawList* vdl = ImGui::GetWindowDrawList();
+                ImVec2 ts = ImGui::CalcTextSize(videoOverlayText_.c_str());
+                vdl->AddRectFilled(ImVec2(p0.x, p1.y - 44), p1, IM_COL32(0, 0, 0, 175));
+                vdl->AddText(ImVec2((p0.x + p1.x - ts.x) * 0.5f, p1.y - 30), IM_COL32(255, 255, 255, 255), videoOverlayText_.c_str());
+            }
             ImGui::Dummy(avail);
         }
         ImGui::End();
@@ -513,28 +619,48 @@ void App::drawTopBar(float width) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 wp = ImGui::GetWindowPos();
 
-    // Brand badge (Freedom DJ)
-    dl->AddRectFilled(ImVec2(wp.x + 8, wp.y + 5), ImVec2(wp.x + 114, wp.y + 28), IM_COL32(195, 32, 42, 255), 3.0f);
-    dl->AddText(ImVec2(wp.x + 16, wp.y + 8), IM_COL32(255, 255, 255, 255), "FREEDOM DJ");
+    // Brand badge (Freedom DJ: red in Starter, silver in Pro like manual!)
+    ImU32 logoBg = (layoutMode_ >= 2) ? IM_COL32(150, 156, 166, 255) : IM_COL32(195, 32, 42, 255);
+    ImU32 logoFg = (layoutMode_ >= 2) ? IM_COL32(18, 20, 24, 255) : IM_COL32(255, 255, 255, 255);
+    dl->AddRectFilled(ImVec2(wp.x + 8, wp.y + 5), ImVec2(wp.x + 110, wp.y + 28), logoBg, 3.0f);
+    dl->AddText(ImVec2(wp.x + 15, wp.y + 8), logoFg, "FREEDOM DJ");
 
-    ImGui::SetCursorPos(ImVec2(126, 6));
-    ImGui::TextDisabled("LAYOUT");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(112);
+    ImGui::SetCursorPos(ImVec2(118, 6));
+    ImGui::SetNextItemWidth(104);
     const char* layouts[] = {"STARTER", "ESSENTIALS", "PRO", "PERFORMANCE"};
     ImGui::Combo("##layout", &layoutMode_, layouts, 4);
+
+    // SANDBOX, SHOUTOUT, EVENT SCHEDULER (from Top Section manual!)
+    ImGui::SameLine(0, 6);
+    bool sbx = engine_.isSandbox();
+    if (ui::HardwareButton("##sbx", sbx ? "SANDBOX ON" : "SANDBOX", ImVec2(sbx ? 88.f : 68.f, 22), sbx,
+                           IM_COL32(225, 145, 20, 255), IM_COL32(15, 16, 20, 255))) {
+        engine_.setSandbox(!sbx);
+    }
+    if (sbx) {
+        ImGui::SameLine(0, 4);
+        ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "%s", formatTime(engine_.sandboxPositionSeconds()).c_str());
+    }
+    ImGui::SameLine(0, 4);
+    if (ui::HardwareButton("##shout", "SHOUT", ImVec2(52, 22), engine_.isAnnouncementPlaying(), IM_COL32(22, 165, 224, 255))) {
+        openShoutOut_ = true;
+    }
+    ImGui::SameLine(0, 4);
+    if (ui::HardwareButton("##sched", "SCHED", ImVec2(52, 22), schedulerRunning_, IM_COL32(40, 195, 105, 255))) {
+        openScheduler_ = true;
+    }
     if (engine_.recorder().isRecording()) {
-        ImGui::SameLine(0, 10);
+        ImGui::SameLine(0, 8);
         ImGui::TextColored(ImVec4(1.0f, 0.22f, 0.25f, 1.0f), "REC %s", formatTime(engine_.recorder().recordedSeconds()).c_str());
     }
 
-    // Center 4-beat phase bars (Deck A top row, Deck B bottom row)
+    // Center Beat Keeper (4-beat bar) + Phrase Indicator (16-beat bar in Pro!)
     float midX = wp.x + width * 0.5f;
     for (int d = 0; d < 2; ++d) {
-        double ph = engine_.deck(d).beatPhase();
-        int curBeat = (ph >= 0 && engine_.deck(d).bpm() > 0)
-            ? (int(std::floor((engine_.deck(d).positionSeconds() - engine_.deck(d).firstBeatSec()) * engine_.deck(d).bpm() / 60.0)) & 3)
-            : -1;
+        double bpm = engine_.deck(d).bpm();
+        int totalBeats = (bpm > 0) ? int(std::floor((engine_.deck(d).positionSeconds() - engine_.deck(d).firstBeatSec()) * bpm / 60.0)) : -1;
+        int curBeat = (totalBeats >= 0) ? (totalBeats & 3) : -1;
+        int curPhrase = (totalBeats >= 0) ? ((totalBeats / 4) & 3) : -1;
         for (int b = 0; b < 4; ++b) {
             float bx = midX - 42.0f + b * 22.0f;
             float by = wp.y + (d == 0 ? 7.0f : 19.0f);
@@ -542,16 +668,28 @@ void App::drawTopBar(float width) {
             dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + 18, by + 8),
                               lit ? kDeckColHi[d] : IM_COL32(20, 22, 26, 255), 2.0f);
         }
+        if (layoutMode_ >= 2) { // 16-beat phrase dots to the right of beat keeper
+            for (int p = 0; p < 4; ++p) {
+                float px = midX + 52.0f + p * 9.0f;
+                float py = wp.y + (d == 0 ? 11.0f : 23.0f);
+                bool plit = (p == curPhrase && engine_.deck(d).isPlaying());
+                dl->AddCircleFilled(ImVec2(px, py), 3.0f, plit ? kDeckColHi[d] : IM_COL32(36, 40, 48, 255), 8);
+            }
+        }
     }
 
-    // Right side: Audio status + Master slider + Settings Gear
-    ImGui::SetCursorPos(ImVec2(width - 430, 7));
-    ImGui::PushStyleColor(ImGuiCol_Text, audioOk_ ? ImVec4(0.35f, 0.88f, 0.52f, 1.f) : ImVec4(1.f, 0.35f, 0.35f, 1.f));
-    ImGui::Text("%s", audioStatus_.c_str());
-    ImGui::PopStyleColor();
+    // Right side: System Clock + Master slider + Settings
+    std::time_t nowT = std::time(nullptr);
+    std::tm tmNow{};
+    localtime_s(&tmNow, &nowT);
+    char clkBuf[16];
+    std::snprintf(clkBuf, sizeof(clkBuf), "%02d:%02d:%02d", tmNow.tm_hour, tmNow.tm_min, tmNow.tm_sec);
 
-    ImGui::SetCursorPos(ImVec2(width - 175, 6));
-    ImGui::SetNextItemWidth(100);
+    ImGui::SetCursorPos(ImVec2(width - 262, 7));
+    ImGui::TextDisabled("%s", clkBuf);
+
+    ImGui::SetCursorPos(ImVec2(width - 190, 6));
+    ImGui::SetNextItemWidth(104);
     if (ImGui::SliderFloat("##topmaster", &masterGain_, 0.f, 1.25f, "VOL %.0f%%")) {
         engine_.setMasterGain(masterGain_);
     }
@@ -579,7 +717,7 @@ void App::drawScrollingWaveforms(float width, float height) {
     // Subtle horizontal separator between Deck A (top) and Deck B (bottom)
     dl->AddLine(ImVec2(p0.x, p0.y + halfH), ImVec2(p1.x, p0.y + halfH), IM_COL32(25, 28, 34, 255));
 
-    const double winSec = 10.0; // 10 seconds visible across full width, playhead at exact center (50%)
+    const double winSec = double(waveZoomSec_);
     for (int d = 0; d < 2; ++d) {
         const auto& ui = decks_[d];
         auto& deck = engine_.deck(d);
@@ -632,6 +770,15 @@ void App::drawScrollingWaveforms(float width, float height) {
                                   down ? IM_COL32(255, 255, 255, 220) : IM_COL32(180, 190, 205, 110));
             }
         }
+
+        // Synced LRC Lyrics Overlay along the Rhythm Wave
+        if (showLyrics_ && !ui.lyrics.empty()) {
+            for (const auto& ly : ui.lyrics) {
+                if (ly.timeSec < tStart - 2.0 || ly.timeSec > tEnd) continue;
+                float lx = timeToX(ly.timeSec);
+                dl->AddText(ImVec2(lx, stripTop + 1.0f), IM_COL32(235, 245, 255, 230), ly.text.c_str());
+            }
+        }
     }
 
     // Center white playhead line + downward triangles (signature VirtualDJ look)
@@ -639,8 +786,12 @@ void App::drawScrollingWaveforms(float width, float height) {
     dl->AddTriangleFilled(ImVec2(midX - 5, p0.y), ImVec2(midX + 5, p0.y), ImVec2(midX, p0.y + 7), IM_COL32(245, 248, 255, 255));
     dl->AddTriangleFilled(ImVec2(midX - 4, p0.y + halfH - 3), ImVec2(midX + 4, p0.y + halfH - 3), ImVec2(midX, p0.y + halfH + 3), IM_COL32(220, 225, 235, 220));
 
-    // Drag to scrub top/bottom waveform
+    // Drag to scrub top/bottom waveform + Mouse Wheel to Zoom Rhythm Wave!
     ImGui::InvisibleButton("##scrollscrub", ImVec2(width, height));
+    if (ImGui::IsItemHovered()) {
+        float wheel = ImGui::GetIO().MouseWheel;
+        if (wheel != 0.0f) waveZoomSec_ = std::clamp(waveZoomSec_ - wheel * 1.5f, 4.0f, 24.0f);
+    }
     if (ImGui::IsItemActive()) {
         int d = (ImGui::GetIO().MousePos.y < p0.y + halfH) ? 0 : 1;
         auto& deck = engine_.deck(d);
@@ -648,6 +799,12 @@ void App::drawScrollingWaveforms(float width, float height) {
             float dx = ImGui::GetIO().MouseDelta.x;
             if (dx != 0.0f) deck.seekSeconds(deck.positionSeconds() - (dx / width) * winSec);
         }
+    }
+    // Zoom +/- mini controls in Pro/Performance layouts (top-right corner of Rhythm Wave)
+    if (layoutMode_ >= 2) {
+        ImGui::SetCursorScreenPos(ImVec2(p1.x - 110, p0.y + 4));
+        ImGui::SetNextItemWidth(100);
+        ImGui::SliderFloat("##wzoom", &waveZoomSec_, 4.0f, 24.0f, "Zoom %.0fs");
     }
 
     ImGui::EndChild();
@@ -1307,6 +1464,103 @@ void App::drawBrowser(float width, float height) {
 
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
+}
+
+void App::drawShoutOutPopup() {
+    if (openShoutOut_) { ImGui::OpenPopup("SHOUTOUT"); openShoutOut_ = false; }
+    ImGui::SetNextWindowSize(ImVec2(480, 250), ImGuiCond_FirstUseEver);
+    if (ImGui::BeginPopupModal("SHOUTOUT", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("Voice Announcement Generator (Windows Native TTS)");
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::SetNextItemWidth(440);
+        ImGui::InputTextWithHint("##stxt", "Type announcement or DJ drop...", shoutText_, sizeof(shoutText_));
+        ImGui::SliderInt("Speech Speed", &shoutRate_, -4, 4);
+        ImGui::SliderFloat("Volume", &shoutVol_, 0.1f, 1.5f, "%.0f%%");
+        ImGui::Spacing();
+
+        bool busy = shoutGenerating_.load();
+        ImGui::BeginDisabled(busy);
+        if (ui::HardwareButton("##sgen", "GENERATE", ImVec2(105, 32), false, IM_COL32(64, 112, 168, 255)))
+            generateShoutOutAsync(false, false);
+        ImGui::SameLine();
+        if (ui::HardwareButton("##spfl", "PFL", ImVec2(80, 32), false, IM_COL32(22, 165, 224, 255))) {
+            if (shoutReady_) engine_.playAnnouncement("d:/freedomdj/shoutout.wav", true, shoutVol_);
+            else             generateShoutOutAsync(true, true);
+        }
+        ImGui::SameLine();
+        if (ui::HardwareButton("##splay", "PLAY MASTER", ImVec2(125, 32), engine_.isAnnouncementPlaying(), IM_COL32(30, 185, 95, 255))) {
+            if (shoutReady_) engine_.playAnnouncement("d:/freedomdj/shoutout.wav", false, shoutVol_);
+            else             generateShoutOutAsync(true, false);
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ui::HardwareButton("##scls", "CLOSE", ImVec2(80, 32), false, IM_COL32(64, 112, 168, 255)))
+            ImGui::CloseCurrentPopup();
+
+        if (!shoutStatus_.empty()) {
+            ImGui::Spacing();
+            ImGui::TextDisabled("Status: %s", shoutStatus_.c_str());
+        }
+        ImGui::EndPopup();
+    }
+}
+
+void App::drawEventSchedulerPopup() {
+    if (openScheduler_) { ImGui::OpenPopup("EVENT SCHEDULER"); openScheduler_ = false; }
+    ImGui::SetNextWindowSize(ImVec2(580, 380), ImGuiCond_FirstUseEver);
+    if (ImGui::BeginPopupModal("EVENT SCHEDULER", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("Automate DJ Actions on a Timeline  |  Clock: %.1f s", schedulerClock_);
+        ImGui::Separator();
+
+        // Add Event form
+        const char* actNames[] = {"Play Sample Pad", "Mix Now (Automix)", "Start Automix", "Play ShoutOut", "Video Text Overlay"};
+        ImGui::SetNextItemWidth(130); ImGui::InputText("Name", newEvName_, sizeof(newEvName_));
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(150); ImGui::Combo("Action", &newEvAction_, actNames, 5);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(75); ImGui::InputFloat("At (s)", &newEvDelay_, 0, 0, "%.0f");
+        if (newEvAction_ == 0) {
+            ImGui::SetNextItemWidth(120); ImGui::SliderInt("Pad (0-7)", &newEvPad_, 0, 7);
+        } else if (newEvAction_ == 3 || newEvAction_ == 4) {
+            ImGui::SetNextItemWidth(340); ImGui::InputText("Text", newEvText_, sizeof(newEvText_));
+        }
+        if (ImGui::Button("+ ADD EVENT", ImVec2(120, 26))) {
+            events_.push_back({newEvName_, newEvAction_, newEvPad_, newEvText_, std::max(0.0f, newEvDelay_), false});
+        }
+        ImGui::SameLine();
+        if (ui::HardwareButton("##schgo", schedulerRunning_ ? "STOP SCHEDULER" : "START SCHEDULER",
+                               ImVec2(145, 26), schedulerRunning_, IM_COL32(30, 185, 95, 255))) {
+            schedulerRunning_ = !schedulerRunning_;
+            if (schedulerRunning_) { schedulerClock_ = 0.0f; for (auto& e : events_) e.fired = false; }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("CLEAR", ImVec2(70, 26))) { events_.clear(); schedulerRunning_ = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("CLOSE", ImVec2(70, 26))) ImGui::CloseCurrentPopup();
+
+        ImGui::Separator();
+        if (ImGui::BeginTable("EvTbl", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(550, 170))) {
+            ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed, 55);
+            ImGui::TableSetupColumn("Event", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, 130);
+            ImGui::TableSetupColumn("Run", ImGuiTableColumnFlags_WidthFixed, 60);
+            ImGui::TableHeadersRow();
+            for (int i = 0; i < int(events_.size()); ++i) {
+                auto& ev = events_[i];
+                ImGui::TableNextRow();
+                ImGui::PushID(900 + i);
+                ImGui::TableSetColumnIndex(0); ImGui::Text("%.0fs%s", ev.triggerInSec, ev.fired ? " *" : "");
+                ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(ev.name.c_str());
+                ImGui::TableSetColumnIndex(2); ImGui::TextDisabled("%s", actNames[ev.action]);
+                ImGui::TableSetColumnIndex(3);
+                if (ImGui::SmallButton("RUN")) runScheduledAction(ev);
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+        ImGui::EndPopup();
+    }
 }
 
 void App::drawBpmEditorPopup() {

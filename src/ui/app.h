@@ -17,10 +17,25 @@ struct ID3D11ShaderResourceView;
 
 namespace fdj {
 
+struct LyricLine {
+    double timeSec = 0.0;
+    std::string text;
+};
+
+struct ScheduledEvent {
+    std::string name;
+    int action = 0;       // 0=Play Sample, 1=Mix Now, 2=Start Automix, 3=Play ShoutOut, 4=Video Overlay Text
+    int paramInt = 0;     // sample pad index
+    std::string paramStr; // shoutout / overlay text
+    float triggerInSec = 10.0f;
+    bool fired = false;
+};
+
 struct DeckUiState {
     std::string title;
     std::string path;
     Analysis analysis;
+    std::vector<LyricLine> lyrics;
     bool loading = false;
 
     // Mixer strip
@@ -80,9 +95,14 @@ private:
     void drawBrowser(float width, float height);
     void drawSettingsPopup();
     void drawBpmEditorPopup();
+    void drawShoutOutPopup();
+    void drawEventSchedulerPopup();
     void drawKeyboardMap(float width);
     void updateAutomix(float dt);
+    void updateScheduler(float dt);
+    void runScheduledAction(const ScheduledEvent& ev);
     void triggerAutomixNow();
+    void generateShoutOutAsync(bool playAfter, bool pflOnly);
     void handleShortcuts();
 
     Engine engine_;
@@ -136,6 +156,29 @@ private:
     int automixFromDeck_ = 0;
     float automixFadeSec_ = 6.0f;
     float automixElapsed_ = 0.0f;
+
+    // Top Section: Rhythm Wave, ShoutOut, Event Scheduler, Video Text Overlay
+    float waveZoomSec_ = 10.0f;   // 4..24 seconds visible
+    bool showLyrics_ = true;
+    bool openShoutOut_ = false;
+    bool openScheduler_ = false;
+    char shoutText_[256] = "Welcome to Freedom DJ live in the mix!";
+    int shoutRate_ = 0;           // -4..+4
+    float shoutVol_ = 0.9f;
+    std::atomic<bool> shoutGenerating_{false};
+    bool shoutReady_ = false;
+    std::string shoutStatus_;
+
+    bool schedulerRunning_ = false;
+    float schedulerClock_ = 0.0f;
+    std::vector<ScheduledEvent> events_;
+    char newEvName_[64] = "DJ Drop";
+    int newEvAction_ = 0;
+    int newEvPad_ = 0;
+    float newEvDelay_ = 15.0f;
+    char newEvText_[128] = "FREEDOM DJ LIVE";
+    std::string videoOverlayText_;
+    float videoOverlayTimer_ = 0.0f;
 
     // Background loader
     std::mutex loadMtx_;

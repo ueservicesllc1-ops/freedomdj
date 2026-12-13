@@ -3,12 +3,13 @@
 Basado en el índice oficial de `https://virtualdj.com/manuals/virtualdj.html`.
 Estado: `[x]` Implementado · `[~]` Parcial · `[ ]` Pendiente.
 
-## 1. Top Section & Layout
-- [x] Barra superior con Layouts (`Starter`, `Essentials`, `Pro`, `Performance`)
-- [x] Rhythm Wave (doble waveform central sincronizada con playhead al centro y beatgrid)
-- [x] Indicador de fase de 4 beats
-- [ ] Sandbox Mode (preescucha de mezcla en cascos sin salir al Master)
-- [ ] Event Scheduler / ShoutOut
+## 1. Top Section & Layout (COMPLETO)
+- [x] Barra superior con Layouts (`Starter`, `Essentials`, `Pro`, `Performance`), logo rojo/plateado, reloj del sistema
+- [x] Rhythm Wave (doble waveform central con playhead al centro, CBG, Zoom slider/rueda del mouse, Lyrics `.lrc` overlay)
+- [x] Beat Keeper (4 beats) + Phrase Indicator (16 beats en Pro)
+- [x] Sandbox Mode (preescucha de mezcla en cascos sin afectar el Master en vivo)
+- [x] ShoutOut (generador de anuncios de voz TTS nativo con Generate / PFL / Play Master)
+- [x] Event Scheduler (automatización por línea de tiempo: Sample, Mix Now, Automix, ShoutOut, Video Text Overlay)
 
 ## 2. Decks
 - [x] Track Info Display (título, BPM, tiempo restante, overview interactivo)

@@ -47,6 +47,18 @@ public:
     float masterPeak() const { return masterPeak_.load(); }
     float limiterReduction() const { return limiterGr_.load(); }
 
+    // Sandbox Mode: freezes live Master playback into a dedicated hidden sandbox deck while
+    // main decks route to Headphones (PFL) so the DJ can test the next mix privately.
+    void setSandbox(bool on);
+    bool isSandbox() const { return sandbox_.load(); }
+    double sandboxPositionSeconds() const { return sandboxDeck_.positionSeconds(); }
+    double sandboxDurationSeconds() const { return sandboxDeck_.durationSeconds(); }
+
+    // ShoutOut / Announcement audio playback (plays on Master or PFL).
+    bool playAnnouncement(const std::string& wavPath, bool pflOnly, float volume);
+    void stopAnnouncement() { annPlaying_.store(false); }
+    bool isAnnouncementPlaying() const { return annPlaying_.load(); }
+
     // Match deck `d` to the other deck: tempo + beat phase. False if a deck lacks a beat grid.
     bool sync(int d);
 
@@ -62,14 +74,24 @@ private:
     AudioDevice device_;
     AsioDevice asio_;
     std::array<Deck, kDecks> decks_;
+    Deck sandboxDeck_;
     std::array<ChannelStrip, kDecks> strips_;
     std::array<FxRack, kDecks> fx_;
     Sampler sampler_;
     SessionRecorder recorder_;
     Limiter limiter_;
     std::array<std::vector<float>, kDecks> bufs_;
-    std::vector<float> cueBuf_;
+    std::vector<float> cueBuf_, sandboxBuf_;
     std::array<float, kDecks> lastGain_{{0.f, 0.f}};
+
+    // Announcement / ShoutOut playback state
+    std::vector<std::unique_ptr<Track>> annOwned_;
+    std::atomic<const Track*> annTrack_{nullptr};
+    std::atomic<size_t> annPos_{0};
+    std::atomic<bool> annPlaying_{false}, annPflOnly_{false};
+    std::atomic<float> annGain_{0.9f};
+
+    std::atomic<bool>  sandbox_{false};
 
     std::atomic<float> crossfader_{0.5f};
     std::atomic<int>   curve_{int(CrossfaderCurve::ConstantPower)};

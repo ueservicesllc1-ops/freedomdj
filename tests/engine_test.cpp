@@ -1,7 +1,10 @@
 // Freedom DJ - GPL-3.0-or-later
 // Offline engine tests (no audio device needed).
+#include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <iostream>
+#include <memory>
 #include <vector>
 
 #include "analysis/analyzer.h"
@@ -34,6 +37,57 @@ static void loadAnalyze(fdj::Engine& e, int d, const char* path) {
     auto an = fdj::analyzeTrack(*t);
     e.deck(d).load(std::move(t));
     e.deck(d).setGrid(an.bpm, an.firstBeatSec);
+}
+
+static std::unique_ptr<fdj::Track> synth(double seconds, std::initializer_list<std::pair<double,double>> tones) {
+    auto t = std::make_unique<fdj::Track>();
+    size_t n = size_t(seconds * 48000);
+    t->samples.resize(n * 2);
+    for (size_t i = 0; i < n; ++i) {
+        double v = 0;
+        for (auto& [f, a] : tones) v += a * std::sin(2 * M_PI_ * f * double(i) / 48000.0);
+        t->samples[2*i] = t->samples[2*i+1] = float(v);
+    }
+    return t;
+}
+
+static double dbRatio(double a, double b) { return 20 * std::log10(a / b); }
+
+static void mixerTests() {
+    auto mk = [](fdj::Engine& e, int d = 0) {
+        e.setCrossfader(d == 0 ? 0.0f : 1.0f); e.setMasterGain(1.0f);
+        e.deck(d).load(synth(4.0, {{100, 0.15}, {1000, 0.15}, {8000, 0.15}}));
+        e.deck(d).play();
+    };
+    double b100, b1k, b8k;
+    { fdj::Engine e; mk(e); run(e, 0.3); auto o = run(e, 1.0);
+      b100 = tone(o, 100, 48000); b1k = tone(o, 1000, 48000); b8k = tone(o, 8000, 48000);
+      CHECK(std::fabs(dbRatio(b1k, 0.075)) < 0.5, "flat mixer passes signal at unity (1 kHz within 0.5 dB)"); }
+    { fdj::Engine e; mk(e); e.strip(0).setEqKill(fdj::ChannelStrip::Low, true); run(e, 0.3); auto o = run(e, 1.0);
+      CHECK(dbRatio(tone(o, 100, 48000), b100) < -30, "low kill attenuates 100 Hz by >30 dB");
+      CHECK(std::fabs(dbRatio(tone(o, 1000, 48000), b1k)) < 1.5 && std::fabs(dbRatio(tone(o, 8000, 48000), b8k)) < 1.5, "low kill leaves mid/high intact"); }
+    { fdj::Engine e; mk(e); e.strip(0).setEqDb(fdj::ChannelStrip::High, -12.0f); run(e, 0.3); auto o = run(e, 1.0);
+      double r = dbRatio(tone(o, 8000, 48000), b8k); std::cout << "  high EQ -12 dB -> " << r << " dB\n";
+      CHECK(r < -9 && r > -15, "high EQ -12 dB gives about -12 dB at 8 kHz"); }
+    { fdj::Engine e; mk(e); e.strip(0).setFilter(-0.8f); run(e, 0.3); auto o = run(e, 1.0);
+      CHECK(dbRatio(tone(o, 8000, 48000), b8k) < -20, "low-pass filter removes 8 kHz");
+      CHECK(std::fabs(dbRatio(tone(o, 100, 48000), b100)) < 2, "low-pass filter keeps 100 Hz"); }
+    { fdj::Engine e; mk(e); e.strip(0).setFilter(0.8f); run(e, 0.3); auto o = run(e, 1.0);
+      CHECK(dbRatio(tone(o, 100, 48000), b100) < -20, "high-pass filter removes 100 Hz"); }
+    { fdj::Engine e; mk(e); e.strip(0).setTrimDb(12.0f); run(e, 0.3); auto o = run(e, 1.0);
+      float pk = 0; for (float v : o) pk = std::max(pk, std::fabs(v));
+      std::cout << "  limited peak = " << pk << "\n";
+      CHECK(pk <= 0.9700f, "limiter holds master peak under -0.3 dBFS"); }
+    { fdj::Engine e; mk(e, 1); e.setCrossfader(0.0f); run(e, 0.3); auto o = run(e, 0.5);
+      CHECK(tone(o, 1000, 48000) < 1e-4, "crossfader full A silences deck B"); }
+    { fdj::Engine e; mk(e, 0); e.setCrossfader(0.5f); run(e, 0.3); auto o = run(e, 1.0);
+      double r = dbRatio(tone(o, 1000, 48000), b1k); std::cout << "  xfader center = " << r << " dB\n";
+      CHECK(std::fabs(r + 3.0) < 0.3, "constant-power crossfader center is -3 dB"); }
+    { fdj::Engine e; mk(e); e.strip(0).setFader(0.0f); e.strip(0).setCue(true); e.setHeadphoneMix(0.0f); e.setHeadphoneGain(1.0f);
+      std::vector<float> m(512), p(512);
+      for (int i = 0; i < 100; ++i) e.renderBuses(m.data(), p.data(), 256);
+      float pm = 0, pp = 0; for (float v : m) pm = std::max(pm, std::fabs(v)); for (float v : p) pp = std::max(pp, std::fabs(v));
+      CHECK(pm < 1e-4 && pp > 0.1f, "cue (PFL) reaches headphones while master is silent"); }
 }
 
 int main() {
@@ -88,6 +142,7 @@ int main() {
         std::cout << "  phase error (beats) = " << d << "\n";
         CHECK(std::fabs(d) < 0.03, "sync aligns beat phase (<3% of a beat)");
     }
+    mixerTests();
     std::cout << (failures ? "TESTS FAILED\n" : "ALL TESTS PASSED\n");
     return failures;
 }

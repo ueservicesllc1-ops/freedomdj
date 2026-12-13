@@ -65,6 +65,12 @@ int main() {
         else if (cmd == "seek")   { double v; in >> v; deck.seekSeconds(v); }
         else if (cmd == "pitch")  { double v; in >> v; deck.setRate(v); }
         else if (cmd == "gain")   { float v; in >> v; deck.setGain(v); }
+        else if (cmd == "eq")     { std::string b; float v; in >> b >> v; eng.strip(deckIndex(d)).setEqDb(b == "low" ? fdj::ChannelStrip::Low : b == "mid" ? fdj::ChannelStrip::Mid : fdj::ChannelStrip::High, v); }
+        else if (cmd == "kill")   { std::string b, o; in >> b >> o; eng.strip(deckIndex(d)).setEqKill(b == "low" ? fdj::ChannelStrip::Low : b == "mid" ? fdj::ChannelStrip::Mid : fdj::ChannelStrip::High, o != "off"); }
+        else if (cmd == "filter") { float v; in >> v; eng.strip(deckIndex(d)).setFilter(v); }
+        else if (cmd == "trim")   { float v; in >> v; eng.strip(deckIndex(d)).setTrimDb(v); }
+        else if (cmd == "fader")  { float v; in >> v; eng.strip(deckIndex(d)).setFader(v); }
+        else if (cmd == "pfl")    { std::string o; in >> o; eng.strip(deckIndex(d)).setCue(o != "off"); }
         else std::cout << "?\n";
     }
     eng.stop();

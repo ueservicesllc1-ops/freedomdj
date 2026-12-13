@@ -9,4 +9,4 @@ add_library(fdj_engine STATIC
   engine.cpp engine.h
 )
 target_include_directories(fdj_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. SYSTEM ${MINIAUDIO_INCLUDE_DIRS} ${RUBBERBAND_INCLUDE_DIR})
-target_link_libraries(fdj_engine PUBLIC ${RUBBERBAND_LIB})
+target_link_libraries(fdj_engine PUBLIC fdj_dsp ${RUBBERBAND_LIB})

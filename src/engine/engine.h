@@ -2,38 +2,64 @@
 #pragma once
 #include <array>
 #include <atomic>
+#include <vector>
 
+#include "dsp/channel_strip.h"
+#include "dsp/limiter.h"
 #include "engine/audio_device.h"
 #include "engine/deck.h"
 
 namespace fdj {
 
+enum class CrossfaderCurve { ConstantPower, Linear, Cut };
+
 class Engine {
 public:
     static constexpr unsigned kSampleRate = 48000;
     static constexpr int kDecks = 2;
+    static constexpr unsigned kMaxBlock = 4096;
+
+    Engine();
 
     bool start(unsigned bufferFrames = 256);
     void stop() { device_.stop(); }
 
     Deck& deck(int i) { return decks_[i]; }
-    void setCrossfader(float x) { crossfader_.store(x); }   // 0 = deck A, 1 = deck B
-    void setMasterGain(float g) { master_.store(g); }
-    float masterPeak() const { return masterPeak_.load(); }
+    ChannelStrip& strip(int i) { return strips_[i]; }
 
-    // Match deck `d` to the other deck: tempo (accounting for the other's pitch) and beat phase.
-    // Returns false if either deck lacks a beat grid.
+    void setCrossfader(float x) { crossfader_.store(x); }   // 0 = deck A, 1 = deck B
+    void setCrossfaderCurve(CrossfaderCurve c) { curve_.store(int(c)); }
+    void setMasterGain(float g) { master_.store(g); }
+    void setHeadphoneGain(float g) { phonesGain_.store(g); }
+    void setHeadphoneMix(float m) { phonesMix_.store(m); }  // 0 = cue only, 1 = master only
+    float masterPeak() const { return masterPeak_.load(); }
+    float limiterReduction() const { return limiterGr_.load(); }
+
+    // Match deck `d` to the other deck: tempo + beat phase. False if a deck lacks a beat grid.
     bool sync(int d);
 
-    // Audio-thread entry point (public so it can be tested offline).
-    void render(float* out, unsigned frames);
+    // Audio-thread entry points (public so they can be tested offline).
+    void render(float* master, unsigned frames) { renderBuses(master, nullptr, frames); }
+    // phones may be null. Both interleaved stereo.
+    void renderBuses(float* master, float* phones, unsigned frames);
 
 private:
+    void renderChunk(float* master, float* phones, unsigned frames);
+    void crossfaderGains(float& a, float& b) const;
+
     AudioDevice device_;
     std::array<Deck, kDecks> decks_;
+    std::array<ChannelStrip, kDecks> strips_;
+    Limiter limiter_;
+    std::array<std::vector<float>, kDecks> bufs_;
+    std::vector<float> cueBuf_;
+    std::array<float, kDecks> lastGain_{{0.f, 0.f}};
+
     std::atomic<float> crossfader_{0.5f};
+    std::atomic<int>   curve_{int(CrossfaderCurve::ConstantPower)};
     std::atomic<float> master_{0.8f};
-    std::atomic<float> masterPeak_{0.0f};
+    std::atomic<float> phonesGain_{0.8f}, phonesMix_{0.5f};
+    std::atomic<float> masterPeak_{0.0f}, limiterGr_{1.0f};
 };
 
 } // namespace fdj

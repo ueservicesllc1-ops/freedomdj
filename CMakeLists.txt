@@ -13,6 +13,7 @@ if(MSVC)
   add_compile_options(/W4 /permissive- /utf-8)
 endif()
 
+add_subdirectory(src/dsp)
 add_subdirectory(src/engine)
 add_subdirectory(src/analysis)
 add_subdirectory(tools/audiotest)

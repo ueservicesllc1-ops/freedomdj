@@ -7,6 +7,15 @@
 
 namespace fdj {
 
+Engine::Engine() {
+    for (int i = 0; i < kDecks; ++i) {
+        strips_[i].init(kSampleRate);
+        bufs_[i].assign(size_t(kMaxBlock) * 2, 0.f);
+    }
+    cueBuf_.assign(size_t(kMaxBlock) * 2, 0.f);
+    limiter_.init(kSampleRate);
+}
+
 bool Engine::start(unsigned bufferFrames) {
     return device_.start(kSampleRate, bufferFrames,
         [this](float* out, unsigned frames, unsigned channels) {
@@ -19,34 +28,73 @@ bool Engine::sync(int d) {
     Deck& me = decks_[d];
     Deck& other = decks_[1 - d];
     if (me.bpm() <= 0 || other.bpm() <= 0 || !me.track()) return false;
-    // Tempo: same effective BPM.
     me.setRate(other.bpm() * other.rate() / me.bpm());
-    // Phase: shift by the signed beat difference, wrapped to [-0.5, 0.5).
-    double po = other.beatPhase(), pm = me.beatPhase();
-    double delta = po - pm;
+    double delta = other.beatPhase() - me.beatPhase();
     delta -= std::floor(delta + 0.5);
     me.nudgeBeats(delta);
     return true;
 }
 
-void Engine::render(float* out, unsigned frames) {
-    std::memset(out, 0, sizeof(float) * frames * 2);
-
-    // Constant-power crossfader.
+void Engine::crossfaderGains(float& a, float& b) const {
     const float x = std::clamp(crossfader_.load(), 0.0f, 1.0f);
-    const float angle = x * 1.5707963f;
-    const float gA = std::cos(angle), gB = std::sin(angle);
-    decks_[0].render(out, frames, gA);
-    decks_[1].render(out, frames, gB);
+    switch (CrossfaderCurve(curve_.load())) {
+        case CrossfaderCurve::Linear: a = 1.0f - x; b = x; break;
+        case CrossfaderCurve::Cut:    a = std::clamp((1.0f - x) * 10.0f, 0.0f, 1.0f); b = std::clamp(x * 10.0f, 0.0f, 1.0f); break;
+        default: a = std::cos(x * 1.5707963f); b = std::sin(x * 1.5707963f); break;
+    }
+}
+
+void Engine::renderBuses(float* master, float* phones, unsigned frames) {
+    unsigned done = 0;
+    while (done < frames) {
+        unsigned n = std::min(kMaxBlock, frames - done);
+        renderChunk(master + size_t(done) * 2, phones ? phones + size_t(done) * 2 : nullptr, n);
+        done += n;
+    }
+}
+
+void Engine::renderChunk(float* master, float* phones, unsigned frames) {
+    std::memset(master, 0, sizeof(float) * frames * 2);
+    float xa, xb; crossfaderGains(xa, xb);
+    const float xf[kDecks] = {xa, xb};
+
+    bool anyCue = false;
+    if (phones) std::fill(cueBuf_.begin(), cueBuf_.begin() + frames * 2, 0.f);
+
+    for (int d = 0; d < kDecks; ++d) {
+        float* b = bufs_[d].data();
+        std::memset(b, 0, sizeof(float) * frames * 2);
+        decks_[d].render(b, frames, 1.0f);
+        strips_[d].process(b, frames);
+
+        if (phones && strips_[d].cue()) {           // PFL: post-EQ, pre-fader
+            anyCue = true;
+            for (unsigned i = 0; i < frames * 2; ++i) cueBuf_[i] += b[i];
+        }
+        const float target = strips_[d].fader() * xf[d];
+        const float g0 = lastGain_[d], step = (target - g0) / float(frames);
+        float g = g0;
+        for (unsigned i = 0; i < frames; ++i) {
+            g += step;
+            master[2 * i]     += b[2 * i] * g;
+            master[2 * i + 1] += b[2 * i + 1] * g;
+        }
+        lastGain_[d] = target;
+    }
 
     const float m = master_.load();
-    float peak = 0.0f;
-    for (unsigned i = 0; i < frames * 2; ++i) {
-        float v = std::clamp(out[i] * m, -1.0f, 1.0f); // hard safety clip; true limiter in Phase 5
-        out[i] = v;
-        peak = std::max(peak, std::fabs(v));
-    }
+    for (unsigned i = 0; i < frames * 2; ++i) master[i] *= m;
+    limiterGr_.store(limiter_.process(master, frames));
+    float peak = 0.f;
+    for (unsigned i = 0; i < frames * 2; ++i) peak = std::max(peak, std::fabs(master[i]));
     masterPeak_.store(peak);
+
+    if (phones) {
+        const float mix = anyCue ? std::clamp(phonesMix_.load(), 0.f, 1.f) : 1.0f;
+        const float pg = phonesGain_.load();
+        for (unsigned i = 0; i < frames * 2; ++i)
+            phones[i] = std::clamp((cueBuf_[i] * (1.f - mix) + master[i] * mix) * pg, -1.f, 1.f);
+    }
 }
 
 } // namespace fdj

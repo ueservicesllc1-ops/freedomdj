@@ -350,8 +350,12 @@
   });
 
   // Top bar & Mixer toggles
+  let hdmiOpen = false, blackoutOn = false;
   document.getElementById("masterVol").addEventListener("input", (e) => post({ cmd: "master", val: parseFloat(e.target.value) }));
-  document.getElementById("transSel").addEventListener("change", (e) => { state.transition = e.target.value; });
+  document.getElementById("transSel").addEventListener("change", (e) => {
+    state.transition = e.target.value;
+    post({ cmd: "transition", val: state.transition });
+  });
   document.getElementById("btnStems").addEventListener("click", (e) => {
     state.stemsMode = !state.stemsMode;
     e.target.textContent = state.stemsMode ? "STEMS" : "EQ";
@@ -362,10 +366,19 @@
   });
   document.getElementById("btnSandbox").addEventListener("click", () => post({ cmd: "sandbox", on: !document.getElementById("btnSandbox").classList.contains("active") }));
   document.getElementById("btnRec").addEventListener("click", () => post({ cmd: "record", on: !document.getElementById("btnRec").classList.contains("rec-on") }));
-  document.getElementById("vidStage").addEventListener("click", () => {
-    const el = document.getElementById("vidStage");
-    if (!document.fullscreenElement) el.requestFullscreen().catch(() => {});
-    else document.exitFullscreen().catch(() => {});
+  const toggleHdmi = () => {
+    const monVal = parseInt(document.getElementById("monitorSel").value || "0", 10) - 1; // 0 in select -> -1 Auto
+    post({ cmd: "toggleVideoOut", open: !hdmiOpen, monitor: monVal });
+  };
+  document.getElementById("btnHdmiOut").addEventListener("click", toggleHdmi);
+  document.getElementById("vidStage").addEventListener("click", toggleHdmi);
+  document.getElementById("btnBlackout").addEventListener("click", (e) => {
+    blackoutOn = !blackoutOn;
+    e.target.classList.toggle("active-red", blackoutOn);
+    post({ cmd: "blackout", on: blackoutOn });
+  });
+  document.getElementById("monitorSel").addEventListener("change", (e) => {
+    if (hdmiOpen) post({ cmd: "toggleVideoOut", open: true, monitor: parseInt(e.target.value, 10) - 1 });
   });
 
   // Settings Modal
@@ -481,6 +494,8 @@
         document.getElementById("modalAudioStatus").textContent = m.audioStatus;
         const sel = document.getElementById("audioDevSel");
         sel.innerHTML = m.audioDevices.map((n, i) => `<option value="${i}">${n}</option>`).join("");
+        const msel = document.getElementById("monitorSel");
+        msel.innerHTML = (m.monitors || ["Auto (HDMI / 2nd Monitor)"]).map((n, i) => `<option value="${i}">${n}</option>`).join("");
         const ft = document.getElementById("folderTree");
         ft.innerHTML = `<div class="ft-sec">Library</div>
           <div class="ft-item" data-dir="${m.folders.videos}">&#127916; Videos</div>
@@ -509,6 +524,11 @@
         document.getElementById(`bpm${m.deck}`).textContent = m.bpm > 0 ? m.bpm.toFixed(2) : "--.--";
         document.getElementById(`jogBpm${m.deck}`).textContent = m.bpm > 0 ? m.bpm.toFixed(2) : "--.--";
         loadVideoMedia(m.deck, m.path, m.isVideo);
+      } else if (m.type === "videoOutState") {
+        hdmiOpen = !!m.open;
+        const b = document.getElementById("btnHdmiOut");
+        b.classList.toggle("active-cyan", hdmiOpen);
+        b.textContent = hdmiOpen ? "HDMI ON" : "HDMI TV";
       } else if (m.type === "audioStatus") {
         document.getElementById("modalAudioStatus").textContent = m.text;
       } else if (m.type === "tick") {

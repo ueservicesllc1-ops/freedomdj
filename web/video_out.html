@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Freedom DJ - HDMI Video Output</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; background: #000; cursor: none; }
+  #stage { position: fixed; inset: 0; background: #000; overflow: hidden; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  #blackout { position: fixed; inset: 0; background: #000; opacity: 0; transition: opacity 0.35s ease; pointer-events: none; z-index: 20; }
+  #blackout.on { opacity: 1; }
+  #banner { position: fixed; left: 0; right: 0; bottom: 6%; text-align: center; font-family: "Segoe UI", sans-serif; font-size: 3.4vw; font-weight: 700; color: #fff; text-shadow: 0 3px 12px rgba(0,0,0,0.95); padding: 10px 40px; z-index: 15; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="v0" muted playsinline preload="auto"></video>
+  <video id="v1" muted playsinline preload="auto"></video>
+</div>
+<div id="banner"></div>
+<div id="blackout"></div>
+<script>
+(() => {
+  const vids = [document.getElementById("v0"), document.getElementById("v1")];
+  const st = {
+    mediaBase: "",
+    xf: 0.5,
+    transition: "fade",
+    blackout: false,
+    decks: [
+      { isVideo: false, playing: false, pos: 0, rate: 1 },
+      { isVideo: false, playing: false, pos: 0, rate: 1 }
+    ]
+  };
+  vids[0].style.display = "none";
+  vids[1].style.display = "none";
+
+  function sync() {
+    for (let d = 0; d < 2; d++) {
+      const dk = st.decks[d], v = vids[d];
+      if (!dk.isVideo || v.readyState < 1) continue;
+      if (dk.playing) {
+        if (v.paused) v.play().catch(() => {});
+        if (Math.abs(v.playbackRate - dk.rate) > 0.01) v.playbackRate = Math.max(0.25, Math.min(4, dk.rate));
+        if (Math.abs(v.currentTime - dk.pos) > 0.16) v.currentTime = dk.pos;
+      } else {
+        if (!v.paused) v.pause();
+        if (Math.abs(v.currentTime - dk.pos) > 0.08) v.currentTime = dk.pos;
+      }
+    }
+
+    const pA = st.decks[0].playing && st.decks[0].isVideo;
+    const pB = st.decks[1].playing && st.decks[1].isVideo;
+    let xf = st.xf;
+    if (pA && !pB && xf < 0.95) xf = 0;
+    else if (pB && !pA && xf > 0.05) xf = 1;
+    else if (!st.decks[1].isVideo) xf = 0;
+    else if (!st.decks[0].isVideo) xf = 1;
+
+    const v0 = vids[0], v1 = vids[1];
+    v0.style.clipPath = v1.style.clipPath = "";
+    v0.style.transform = v1.style.transform = "";
+    v0.style.zIndex = 1; v1.style.zIndex = 2;
+
+    if (st.decks[0].isVideo && st.decks[1].isVideo) {
+      v0.style.display = "block"; v1.style.display = "block";
+      switch (st.transition) {
+        case "cut": v0.style.opacity = xf < 0.5 ? 1 : 0; v1.style.opacity = xf >= 0.5 ? 1 : 0; break;
+        case "wipe": v0.style.opacity = 1; v1.style.opacity = 1; v1.style.clipPath = `inset(0 0 0 ${(1 - xf) * 100}%)`; break;
+        case "slide": v0.style.opacity = 1; v1.style.opacity = 1; v0.style.transform = `translateX(${-xf * 100}%)`; v1.style.transform = `translateX(${(1 - xf) * 100}%)`; break;
+        case "doors": v0.style.zIndex = 2; v1.style.zIndex = 1; v0.style.opacity = 1; v1.style.opacity = 1; v0.style.clipPath = `inset(0 ${xf * 50}% 0 ${xf * 50}%)`; break;
+        case "zoom": v0.style.opacity = 1 - xf; v1.style.opacity = xf; v1.style.transform = `scale(${0.25 + 0.75 * xf})`; break;
+        case "satellite": {
+          const ang = (1 - xf) * Math.PI * 1.5, ox = Math.cos(ang) * (1 - xf) * 28, oy = Math.sin(ang) * (1 - xf) * 18;
+          v0.style.opacity = 1 - xf * 0.85; v1.style.opacity = Math.min(1, xf * 1.4);
+          v1.style.transform = `translate(${ox}%, ${oy}%) scale(${0.22 + 0.78 * xf})`;
+          break;
+        }
+        default: v0.style.opacity = 1; v1.style.opacity = xf; break;
+      }
+    } else if (st.decks[0].isVideo) {
+      v0.style.display = "block"; v0.style.opacity = 1; v1.style.display = "none";
+    } else if (st.decks[1].isVideo) {
+      v1.style.display = "block"; v1.style.opacity = 1; v0.style.display = "none";
+    } else {
+      v0.style.display = "none"; v1.style.display = "none";
+    }
+  }
+
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener("message", (ev) => {
+      const m = ev.data;
+      if (m.type === "videoInit") {
+        st.mediaBase = m.mediaBase;
+        st.xf = m.xf ?? 0.5;
+        st.transition = m.transition || "fade";
+        st.blackout = !!m.blackout;
+        document.getElementById("blackout").classList.toggle("on", st.blackout);
+        for (let d = 0; d < 2; d++) {
+          if (m.decks && m.decks[d] && m.decks[d].isVideo && m.decks[d].path) {
+            st.decks[d].isVideo = true;
+            vids[d].src = `${st.mediaBase}/media?p=${encodeURIComponent(m.decks[d].path)}`;
+            vids[d].style.display = "block";
+            vids[d].load();
+          }
+        }
+      } else if (m.type === "deckLoaded") {
+        const d = m.deck;
+        st.decks[d].isVideo = !!m.isVideo;
+        if (m.isVideo) {
+          vids[d].src = `${st.mediaBase}/media?p=${encodeURIComponent(m.path)}`;
+          vids[d].style.display = "block";
+          vids[d].load();
+        } else {
+          vids[d].pause(); vids[d].removeAttribute("src"); vids[d].style.display = "none";
+        }
+      } else if (m.type === "videoCtrl") {
+        if (m.xf !== undefined) st.xf = m.xf;
+        if (m.transition !== undefined) st.transition = m.transition;
+        if (m.blackout !== undefined) {
+          st.blackout = !!m.blackout;
+          document.getElementById("blackout").classList.toggle("on", st.blackout);
+        }
+        if (m.banner !== undefined) document.getElementById("banner").textContent = m.banner;
+        sync();
+      } else if (m.type === "tick") {
+        for (let d = 0; d < 2; d++) {
+          st.decks[d].pos = m.decks[d].pos;
+          st.decks[d].playing = m.decks[d].playing;
+          st.decks[d].rate = m.decks[d].rate;
+        }
+        sync();
+      }
+    });
+    window.chrome.webview.postMessage({ cmd: "videoReady" });
+  }
+})();
+</script>
+</body>
+</html>

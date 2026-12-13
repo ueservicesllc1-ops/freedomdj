@@ -121,10 +121,50 @@ struct PendingTrackLoad {
     fdj::Analysis analysis;
 };
 
+struct MonitorInfo {
+    std::string label;
+    RECT rc{};
+    bool primary = false;
+};
+
+std::vector<MonitorInfo> enumerateMonitors() {
+    std::vector<MonitorInfo> list;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hm, HDC, LPRECT, LPARAM lp) -> BOOL {
+        auto* out = reinterpret_cast<std::vector<MonitorInfo>*>(lp);
+        MONITORINFOEXW mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(hm, &mi)) {
+            int w = mi.rcMonitor.right - mi.rcMonitor.left;
+            int h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+            bool prim = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
+            char buf[128];
+            std::snprintf(buf, sizeof(buf), "Display %d (%dx%d)%s",
+                          int(out->size()) + 1, w, h, prim ? " [Primary]" : " [HDMI / External]");
+            out->push_back({buf, mi.rcMonitor, prim});
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&list));
+    return list;
+}
+
 struct Host {
+    HINSTANCE hInst = nullptr;
     HWND hwnd = nullptr;
+    ICoreWebView2Environment* wvEnv = nullptr;
     ICoreWebView2Controller* controller = nullptr;
     ICoreWebView2* webview = nullptr;
+
+    // Independent HDMI / 2nd-Screen Video Output window
+    HWND videoHwnd = nullptr;
+    ICoreWebView2Controller* videoController = nullptr;
+    ICoreWebView2* videoWebview = nullptr;
+    bool videoOutVisible = false;
+    int selectedMonitor = -1; // -1 = Auto (first non-primary HDMI monitor!)
+    float curXf = 0.5f;
+    std::string curTransition = "fade";
+    bool curBlackout = false;
+    std::array<bool, 2> deckIsVideo{false, false};
+
     fdj::Engine engine;
     fdj::Library library;
     fdj::MediaServer server;
@@ -145,6 +185,111 @@ struct Host {
         if (!webview) return;
         std::wstring w = utf8ToWide(j.dump());
         webview->PostWebMessageAsJson(w.c_str());
+    }
+
+    void postVideoJson(const json& j) {
+        if (!videoWebview) return;
+        std::wstring w = utf8ToWide(j.dump());
+        videoWebview->PostWebMessageAsJson(w.c_str());
+    }
+
+    void sendVideoInit() {
+        json dks = json::array();
+        for (int d = 0; d < 2; ++d) dks.push_back({{"path", deckPaths[d]}, {"isVideo", deckIsVideo[d]}});
+        postVideoJson({
+            {"type", "videoInit"},
+            {"mediaBase", server.baseUrl()},
+            {"xf", curXf},
+            {"transition", curTransition},
+            {"blackout", curBlackout},
+            {"decks", dks}
+        });
+    }
+
+    void toggleVideoOut(bool open, int monitorOverride = -2) {
+        if (monitorOverride != -2) selectedMonitor = monitorOverride;
+        if (!open) {
+            videoOutVisible = false;
+            if (videoHwnd) ShowWindow(videoHwnd, SW_HIDE);
+            postJson({{"type", "videoOutState"}, {"open", false}});
+            return;
+        }
+
+        auto mons = enumerateMonitors();
+        int targetIdx = -1;
+        if (selectedMonitor >= 0 && selectedMonitor < int(mons.size())) {
+            targetIdx = selectedMonitor;
+        } else {
+            // Auto: pick the first external / HDMI (non-primary) monitor!
+            for (int i = 0; i < int(mons.size()); ++i) {
+                if (!mons[i].primary) { targetIdx = i; break; }
+            }
+        }
+
+        bool useFullscreenOnHdmi = (targetIdx >= 0 && (selectedMonitor >= 0 || !mons[targetIdx].primary));
+        RECT rc{120, 80, 1080, 620};
+        DWORD style = WS_OVERLAPPEDWINDOW;
+        if (useFullscreenOnHdmi) {
+            rc = mons[targetIdx].rc;
+            style = WS_POPUP; // Borderless fullscreen directly on the church HDMI TV!
+        }
+
+        if (!videoHwnd) {
+            videoHwnd = CreateWindowExW(
+                useFullscreenOnHdmi ? WS_EX_TOPMOST : 0,
+                L"FreedomDJVideoOutClass", L"Freedom DJ - HDMI Video Output", style,
+                rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
+                nullptr, nullptr, hInst, nullptr);
+            if (wvEnv && videoHwnd) {
+                auto* ctrlH = makeCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
+                    [this](HRESULT hr2, ICoreWebView2Controller* ctrl) -> HRESULT {
+                        if (FAILED(hr2) || !ctrl) return hr2;
+                        videoController = ctrl;
+                        videoController->AddRef();
+                        videoController->get_CoreWebView2(&videoWebview);
+                        ICoreWebView2Settings* st = nullptr;
+                        if (SUCCEEDED(videoWebview->get_Settings(&st)) && st) {
+                            st->put_IsStatusBarEnabled(FALSE);
+                            st->put_AreDefaultContextMenusEnabled(FALSE);
+                            st->Release();
+                        }
+                        RECT crc{}; GetClientRect(videoHwnd, &crc);
+                        videoController->put_Bounds(crc);
+                        EventRegistrationToken tok{};
+                        auto* mh = makeCallback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
+                            [this](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                                LPWSTR raw = nullptr;
+                                if (SUCCEEDED(args->get_WebMessageAsJson(&raw)) && raw) {
+                                    try {
+                                        auto m = json::parse(wideToUtf8(raw));
+                                        if (m.value("cmd", "") == "videoReady") sendVideoInit();
+                                    } catch (...) {}
+                                    CoTaskMemFree(raw);
+                                }
+                                return S_OK;
+                            });
+                        videoWebview->add_WebMessageReceived(mh, &tok);
+                        std::wstring url = utf8ToWide(server.baseUrl() + "/video_out.html");
+                        videoWebview->Navigate(url.c_str());
+                        return S_OK;
+                    });
+                wvEnv->CreateCoreWebView2Controller(videoHwnd, ctrlH);
+            }
+        } else {
+            SetWindowLongW(videoHwnd, GWL_STYLE, style);
+            SetWindowPos(videoHwnd, useFullscreenOnHdmi ? HWND_TOPMOST : HWND_NOTOPMOST,
+                         rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            if (videoController) {
+                RECT crc{}; GetClientRect(videoHwnd, &crc);
+                videoController->put_Bounds(crc);
+            }
+        }
+
+        ShowWindow(videoHwnd, SW_SHOW);
+        videoOutVisible = true;
+        sendVideoInit();
+        std::string monLabel = (targetIdx >= 0 && useFullscreenOnHdmi) ? mons[targetIdx].label : "Windowed Preview (No 2nd HDMI detected)";
+        postJson({{"type", "videoOutState"}, {"open", true}, {"monitor", monLabel}});
     }
 
     void startAudio(int devIdx, unsigned bufFrames, bool monoSplit) {
@@ -207,19 +352,22 @@ struct Host {
                 peaks.push_back(std::round(std::max(std::fabs(b.min), std::fabs(b.max)) * 1000.f) / 1000.f);
 
             auto p = utf8ToPath(r.path);
-            postJson({
+            deckIsVideo[r.deck] = isVideoExt(p);
+            json loadedMsg = {
                 {"type", "deckLoaded"},
                 {"deck", r.deck},
                 {"path", r.path},
                 {"title", pathToUtf8(p.stem())},
-                {"isVideo", isVideoExt(p)},
+                {"isVideo", deckIsVideo[r.deck]},
                 {"bpm", r.analysis.bpm},
                 {"firstBeat", r.analysis.firstBeatSec},
                 {"key", r.analysis.key},
                 {"camelot", r.analysis.camelot},
                 {"duration", dur},
                 {"waveform", peaks}
-            });
+            };
+            postJson(loadedMsg);
+            postVideoJson({{"type", "deckLoaded"}, {"deck", r.deck}, {"path", r.path}, {"isVideo", deckIsVideo[r.deck]}});
         }
     }
 
@@ -286,6 +434,10 @@ struct Host {
         std::string videosDir = knownFolderUtf8(FOLDERID_Videos);
         std::string deskDir = knownFolderUtf8(FOLDERID_Desktop);
 
+        json monsJ = json::array();
+        monsJ.push_back("Auto (HDMI / 2nd Monitor)");
+        for (const auto& mi : enumerateMonitors()) monsJ.push_back(mi.label);
+
         postJson({
             {"type", "init"},
             {"mediaBase", server.baseUrl()},
@@ -294,6 +446,7 @@ struct Host {
             {"audioDevices", audioDevs},
             {"audioStatus", audioStatus},
             {"audioOk", audioOk},
+            {"monitors", monsJ},
             {"samplerPads", pads}
         });
         sendDirListing(videosDir);
@@ -334,7 +487,22 @@ struct Host {
         else if (cmd == "slip")       engine.deck(d).setSlipMode(msg.value("on", false));
         else if (cmd == "brake")      engine.deck(d).brake();
         else if (cmd == "fader")      engine.strip(d).setFader(msg.value("val", 1.0f));
-        else if (cmd == "crossfader") engine.setCrossfader(msg.value("val", 0.5f));
+        else if (cmd == "crossfader") {
+            curXf = msg.value("val", 0.5f);
+            engine.setCrossfader(curXf);
+            postVideoJson({{"type", "videoCtrl"}, {"xf", curXf}});
+        }
+        else if (cmd == "transition") {
+            curTransition = msg.value("val", "fade");
+            postVideoJson({{"type", "videoCtrl"}, {"transition", curTransition}});
+        }
+        else if (cmd == "blackout") {
+            curBlackout = msg.value("on", false);
+            postVideoJson({{"type", "videoCtrl"}, {"blackout", curBlackout}});
+        }
+        else if (cmd == "toggleVideoOut") {
+            toggleVideoOut(msg.value("open", !videoOutVisible), msg.value("monitor", -2));
+        }
         else if (cmd == "xfCurve")    engine.setCrossfaderCurve(fdj::CrossfaderCurve(msg.value("val", 0)));
         else if (cmd == "eq") {
             int b = std::clamp(msg.value("band", 0), 0, 2);
@@ -409,7 +577,7 @@ struct Host {
                 {"hotCues", hcs}
             });
         }
-        postJson({
+        json tickMsg = {
             {"type", "tick"},
             {"decks", decksJ},
             {"masterVu", masterVuSmooth},
@@ -418,11 +586,29 @@ struct Host {
             {"sbxPos", engine.sandboxPositionSeconds()},
             {"rec", engine.recorder().isRecording()},
             {"recSec", engine.recorder().recordedSeconds()}
-        });
+        };
+        postJson(tickMsg);
+        if (videoOutVisible && videoWebview) postVideoJson({{"type", "tick"}, {"decks", decksJ}});
     }
 };
 
 Host* g_host = nullptr;
+
+LRESULT CALLBACK VideoOutWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+    case WM_SIZE:
+        if (g_host && g_host->videoController) {
+            RECT rc{}; GetClientRect(hwnd, &rc);
+            g_host->videoController->put_Bounds(rc);
+        }
+        return 0;
+    case WM_CLOSE:
+        // NEVER close the main Freedom DJ app when closing the Video Output window! Just hide it.
+        if (g_host) g_host->toggleVideoOut(false);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
@@ -466,6 +652,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
                     LoadCursor(nullptr, IDC_ARROW), CreateSolidBrush(RGB(18, 20, 24)), nullptr, L"FreedomDJWebClass", nullptr };
     RegisterClassExW(&wc);
 
+    WNDCLASSEXW vwc{ sizeof(vwc), CS_HREDRAW | CS_VREDRAW, VideoOutWndProc, 0, 0, hInst, nullptr,
+                     LoadCursor(nullptr, IDC_ARROW), CreateSolidBrush(RGB(0, 0, 0)), nullptr, L"FreedomDJVideoOutClass", nullptr };
+    RegisterClassExW(&vwc);
+
     HWND hwnd = CreateWindowW(wc.lpszClassName, L"Freedom DJ Pro", WS_OVERLAPPEDWINDOW,
                               60, 40, 1440, 860, nullptr, nullptr, hInst, nullptr);
     DragAcceptFiles(hwnd, TRUE);
@@ -474,6 +664,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
 
     Host host;
     g_host = &host;
+    host.hInst = hInst;
     host.hwnd = hwnd;
     host.library.load("d:/freedomdj/freedomdj_library.tsv");
     host.wasapiDevs = host.engine.listWasapiOutputs();
@@ -490,6 +681,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
     auto* envHandler = makeCallback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>(
         [&host](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
             if (FAILED(hr) || !env) return hr;
+            host.wvEnv = env;
+            host.wvEnv->AddRef();
             auto* ctrlHandler = makeCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
                 [&host](HRESULT hr2, ICoreWebView2Controller* ctrl) -> HRESULT {
                     if (FAILED(hr2) || !ctrl) return hr2;
@@ -539,8 +732,12 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
     host.engine.stop();
     host.library.save();
     host.server.stop();
+    if (host.videoWebview) host.videoWebview->Release();
+    if (host.videoController) host.videoController->Release();
+    if (host.videoHwnd) DestroyWindow(host.videoHwnd);
     if (host.webview) host.webview->Release();
     if (host.controller) host.controller->Release();
+    if (host.wvEnv) host.wvEnv->Release();
     g_host = nullptr;
     CoUninitialize();
     return 0;

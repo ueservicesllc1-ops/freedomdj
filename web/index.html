@@ -168,10 +168,9 @@
         </div>
       </div>
 
-      <!-- Transition + Stems/EQ Toggle -->
+      <!-- Transition + HDMI TV Out + Blackout + Stems/EQ -->
       <div class="mix-trans-row">
-        <span class="tr-lbl">TRANSITION:</span>
-        <select id="transSel" class="dark-sel sm-sel">
+        <select id="transSel" class="dark-sel sm-sel" title="Video Transition">
           <option value="fade">FADE</option>
           <option value="cut">CUT</option>
           <option value="wipe">WIPE</option>
@@ -180,6 +179,8 @@
           <option value="zoom">ZOOM</option>
           <option value="satellite">SATELLITE</option>
         </select>
+        <button class="hw-btn stem-toggle" id="btnHdmiOut" title="Send video to HDMI 2nd TV / Projector">HDMI TV</button>
+        <button class="hw-btn stem-toggle" id="btnBlackout" title="Fade HDMI TV to Black">BLK</button>
         <button class="hw-btn stem-toggle" id="btnStems">EQ</button>
       </div>
 
@@ -391,6 +392,8 @@
         </div>
       </div>
       <label class="chk"><input type="checkbox" id="splitChk"> Stereo-to-Mono Splitter (L = Master, R = Headphones — ideal for 2-out USB interfaces)</label>
+      <label>HDMI / External Video Monitor (TV / Projector):</label>
+      <select id="monitorSel" class="dark-sel full"></select>
       <div class="modal-status" id="modalAudioStatus"></div>
       <div class="modal-actions">
         <button class="hw-btn cyan-btn" id="btnApplyAudio">APPLY AUDIO</button>

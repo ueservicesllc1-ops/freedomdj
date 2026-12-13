@@ -85,8 +85,9 @@ void VideoPlayer::decodeLoop(std::string path) {
     UINT32 ds = 1, outW = 0, outH = 0;
     std::wstring wpath = toWide(path);
 
-    if (FAILED(MFCreateAttributes(&attrs, 2))) goto done;
+    if (FAILED(MFCreateAttributes(&attrs, 3))) goto done;
     attrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+    attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
     attrs->SetUINT32(MF_LOW_LATENCY, TRUE);
 
     if (FAILED(MFCreateSourceReaderFromURL(wpath.c_str(), attrs, &reader)) || !reader) goto done;
@@ -159,15 +160,21 @@ void VideoPlayer::decodeLoop(std::string path) {
         while (!stop_.load()) {
             double target = targetSec_.load();
             if (target < 0.0) target = 0.0;
+            bool isPlay = playing_.load();
 
-            // Already synced to current playback frame
-            if (decodedSec >= 0.0 && target >= decodedSec - 0.03 && target <= decodedSec + 0.028) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            // When paused and we already have the frame at target, sleep (0% CPU!)
+            if (!isPlay && decodedSec >= 0.0 && std::fabs(target - decodedSec) < 0.05) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(40));
+                continue;
+            }
+            // When playing and already ahead of target, wait until audio catches up
+            if (isPlay && decodedSec >= 0.0 && decodedSec > target + 0.015 && decodedSec < target + 1.5) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(6));
                 continue;
             }
 
-            // Seek if jumped backward or far forward (> 1.0s)
-            if (decodedSec < 0.0 || target < decodedSec - 0.08 || target > decodedSec + 1.0) {
+            // Seek only if jumped backward or far forward (> 2.5s) — never flush decoder on tiny drift!
+            if (decodedSec < 0.0 || target < decodedSec - 0.12 || target > decodedSec + 2.5) {
                 PROPVARIANT var;
                 PropVariantInit(&var);
                 var.vt = VT_I8;
@@ -177,10 +184,10 @@ void VideoPlayer::decodeLoop(std::string path) {
                 decodedSec = -1.0;
             }
 
-            // Step forward (skipping late frames without copying pixels!) until we hit target
+            // Advance smoothly; drop up to 6 late frames without copying pixels so video never lags behind audio
             IMFSample* bestSample = nullptr;
             double bestTs = decodedSec;
-            for (int step = 0; step < 45 && !stop_.load(); ++step) {
+            for (int step = 0; step < 6 && !stop_.load(); ++step) {
                 DWORD flags = 0;
                 LONGLONG ts = 0;
                 IMFSample* sample = nullptr;
@@ -194,7 +201,7 @@ void VideoPlayer::decodeLoop(std::string path) {
                     bestSample = sample;
                     bestTs = double(ts) / 10000000.0;
                     double curTarget = targetSec_.load();
-                    if (bestTs >= curTarget - 0.012) break;
+                    if (bestTs >= curTarget - 0.015) break;
                 }
             }
             if (bestSample) {

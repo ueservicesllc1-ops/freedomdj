@@ -606,7 +606,7 @@ void App::render(float width, float height) {
     for (int d = 0; d < 2; ++d) {
         float pk = engine_.strip(d).peak();
         decks_[d].vuSmooth = pk > decks_[d].vuSmooth ? pk : decks_[d].vuSmooth * 0.86f;
-        videos_[d].setTime(engine_.deck(d).positionSeconds());
+        videos_[d].setTime(engine_.deck(d).positionSeconds(), engine_.deck(d).isPlaying());
         videoSrvs_[d] = videos_[d].updateAndGetTexture(d3dDev_, d3dCtx_);
     }
     float mp = engine_.masterPeak();
@@ -649,6 +649,15 @@ void App::render(float width, float height) {
     drawLyricsEditorPopup();
     drawVideoEditorPopup();
 
+    // Smart Video Crossfader: if only one deck is playing, show it 100% cleanly (never overlap a paused deck!).
+    auto effectiveVideoXf = [&]() -> float {
+        bool pA = engine_.deck(0).isPlaying() && videoSrvs_[0] != nullptr;
+        bool pB = engine_.deck(1).isPlaying() && videoSrvs_[1] != nullptr;
+        if (pA && !pB && crossfader_ < 0.95f) return 0.0f;
+        if (pB && !pA && crossfader_ > 0.05f) return 1.0f;
+        return crossfader_;
+    };
+
     if (showVideoOut_) {
         ImGui::SetNextWindowSize(ImVec2(800, 460), ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Freedom DJ - Video Output", &showVideoOut_, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
@@ -658,7 +667,7 @@ void App::render(float width, float height) {
             ui::RenderVideoTransition(ImGui::GetWindowDrawList(), p0, p1,
                                       reinterpret_cast<ImTextureID>(videoSrvs_[0]),
                                       reinterpret_cast<ImTextureID>(videoSrvs_[1]),
-                                      crossfader_, videoTransition_,
+                                      effectiveVideoXf(), videoTransition_,
                                       masterVuSmooth_, float(ImGui::GetTime()), visualMode_, videoFx_);
             // Show timed overlay, persistent Video Editor banner, or live synced lyrics on Video Out!
             std::string activeOverlay = !videoOverlayText_.empty() ? videoOverlayText_
@@ -1292,10 +1301,13 @@ void App::drawCenterMixer(float width, float height) {
         float pvH = std::min(96.0f, pvW * 0.58f);
         ImVec2 vp0(centerLeft + 4.0f, faderTop + 2.0f);
         ImVec2 vp1(vp0.x + pvW, vp0.y + pvH);
+        bool pA = engine_.deck(0).isPlaying() && videoSrvs_[0] != nullptr;
+        bool pB = engine_.deck(1).isPlaying() && videoSrvs_[1] != nullptr;
+        float vXf = (pA && !pB && crossfader_ < 0.95f) ? 0.0f : ((pB && !pA && crossfader_ > 0.05f) ? 1.0f : crossfader_);
         ui::RenderVideoTransition(dl, vp0, vp1,
                                   reinterpret_cast<ImTextureID>(videoSrvs_[0]),
                                   reinterpret_cast<ImTextureID>(videoSrvs_[1]),
-                                  crossfader_, videoTransition_,
+                                  vXf, videoTransition_,
                                   masterVuSmooth_, float(ImGui::GetTime()), visualMode_, videoFx_);
         dl->AddRect(vp0, vp1, showVideoOut_ ? IM_COL32(22, 165, 224, 255) : IM_COL32(60, 65, 75, 255), 2.0f);
         ImGui::SetCursorScreenPos(vp0);

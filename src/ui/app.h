@@ -124,7 +124,7 @@ private:
     std::array<DeckUiState, 2> decks_;
     std::array<VideoPlayer, 2> videos_;
     std::array<ID3D11ShaderResourceView*, 2> videoSrvs_{nullptr, nullptr};
-    int videoTransition_ = 7; // default Satellite (like reference!)
+    int videoTransition_ = 0; // default clean Fade (no overlap when paused!)
     int visualMode_ = 0;      // 0=Spectrum, 1=Neon Tunnel, 2=Pulse Rings
     int videoFx_ = 0;         // 0=None, 1=Strobe, 2=Zoom Pulse, 3=Cinema Bars, 4=Neon Tint
     bool showVideoOut_ = false;

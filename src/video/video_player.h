@@ -26,8 +26,8 @@ public:
     void open(const std::string& path);
     void close();
 
-    // Called from UI thread every frame with the deck's current audible playback time.
-    void setTime(double seconds) { targetSec_.store(seconds); }
+    // Called from UI thread every frame with the deck's current audible playback time and play state.
+    void setTime(double seconds, bool playing) { targetSec_.store(seconds); playing_.store(playing); }
 
     // Upload newest decoded frame to GPU (UI thread). Returns SRV (or nullptr if no video).
     ID3D11ShaderResourceView* updateAndGetTexture(ID3D11Device* dev, ID3D11DeviceContext* ctx);
@@ -43,6 +43,7 @@ private:
     std::thread worker_;
     std::atomic<bool> stop_{false};
     std::atomic<bool> hasVideo_{false};
+    std::atomic<bool> playing_{false};
     std::atomic<double> targetSec_{0.0};
     std::atomic<int> width_{0}, height_{0};
 

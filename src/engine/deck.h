@@ -23,9 +23,13 @@ public:
 
     // --- UI thread ---
     void load(std::unique_ptr<Track> t);          // allocates; not RT-safe
-    void play()  { playing_.store(true); }
-    void pause() { playing_.store(false); }
-    void togglePlay() { playing_.store(!playing_.load()); }
+    void play()  { braking_.store(false); playing_.store(true); }
+    void pause() { braking_.store(false); playing_.store(false); }
+    void togglePlay() { if (playing_.load()) pause(); else play(); }
+    void brake() { if (playing_.load()) braking_.store(true); } // vinyl spin-down stop
+    bool isBraking() const { return braking_.load(); }
+    void setSlipMode(bool on) { slip_.store(on); }
+    bool slipMode() const { return slip_.load(); }
     void setCue()  { cueFrame_.store(position_.load()); }
     void cue() { playing_.store(false); seekTo_.store(cueFrame_.load()); }
     void seekSeconds(double s);
@@ -90,6 +94,11 @@ private:
     std::atomic<float>  gain_{1.0f};
     std::atomic<float>  peak_{0.0f};
     std::atomic<bool>   keyLock_{false};
+    std::atomic<bool>   braking_{false};
+    std::atomic<bool>   slip_{false};
+    float               brakeFactor_ = 1.0f;
+    double              slipPos_ = 0.0;
+    bool                wasLooping_ = false;
     std::atomic<double> keyShift_{0.0};
     std::atomic<double> bpm_{0.0}, firstBeat_{0.0};
     std::atomic<double> loopIn_{0.0}, loopOut_{0.0};

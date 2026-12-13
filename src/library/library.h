@@ -28,6 +28,7 @@ public:
     TrackMeta& upsert(const std::string& path);
     void recordPlayed(const std::string& path);
     const std::vector<std::string>& history() const { return history_; }
+    const std::unordered_map<std::string, TrackMeta>& all() const { return tracks_; }
 
 private:
     std::string dbPath_;

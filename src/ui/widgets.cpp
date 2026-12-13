@@ -373,95 +373,135 @@ bool HardwareButton(const char* id, const char* label, ImVec2 size, bool active,
 }
 
 void RenderVideoTransition(ImDrawList* dl, ImVec2 p0, ImVec2 p1,
-                           ImTextureID texA, ImTextureID texB, float xf, int transitionIdx) {
+                           ImTextureID texA, ImTextureID texB, float xf, int transitionIdx,
+                           float audioPeak, float timeSec, int visualMode, int videoFx) {
     dl->AddRectFilled(p0, p1, IM_COL32(8, 9, 12, 255), 2.0f);
-    if (!texA && !texB) {
-        ImVec2 ts = ImGui::CalcTextSize("Load an MP4 video on Deck A or B");
-        dl->AddText(ImVec2((p0.x + p1.x - ts.x) * 0.5f, (p0.y + p1.y - ts.y) * 0.5f),
-                    IM_COL32(120, 128, 142, 220), "Load an MP4 video on Deck A or B");
-        return;
-    }
-    xf = std::clamp(xf, 0.0f, 1.0f);
-    if (texA && !texB) { dl->AddImage(texA, p0, p1); return; }
-    if (!texA && texB) { dl->AddImage(texB, p0, p1); return; }
-
     const float w = p1.x - p0.x, h = p1.y - p0.y;
     const float cx = (p0.x + p1.x) * 0.5f, cy = (p0.y + p1.y) * 0.5f;
-    dl->PushClipRect(p0, p1, true);
 
-    switch (transitionIdx) {
-    case 1: // Cut
-        dl->AddImage(xf < 0.5f ? texA : texB, p0, p1);
-        break;
-    case 2: { // Wipe (horizontal)
-        float sx = p0.x + w * (1.0f - xf);
-        dl->AddImage(texA, p0, ImVec2(sx, p1.y), ImVec2(0, 0), ImVec2(1.0f - xf, 1));
-        dl->AddImage(texB, ImVec2(sx, p0.y), p1, ImVec2(1.0f - xf, 0), ImVec2(1, 1));
-        break;
-    }
-    case 3: { // Slide (horizontal push)
-        float dx = w * xf;
-        dl->AddImage(texA, ImVec2(p0.x - dx, p0.y), ImVec2(p1.x - dx, p1.y));
-        dl->AddImage(texB, ImVec2(p0.x + w - dx, p0.y), ImVec2(p1.x + w - dx, p1.y));
-        break;
-    }
-    case 4: { // Vertical Slide
-        float dy = h * xf;
-        dl->AddImage(texA, ImVec2(p0.x, p0.y - dy), ImVec2(p1.x, p1.y - dy));
-        dl->AddImage(texB, ImVec2(p0.x, p0.y + h - dy), ImVec2(p1.x, p1.y + h - dy));
-        break;
-    }
-    case 5: { // Doors (split A open from center revealing B)
-        dl->AddImage(texB, p0, p1);
-        float halfW = w * 0.5f * (1.0f - xf);
-        if (halfW > 1.0f) {
-            dl->AddImage(texA, p0, ImVec2(p0.x + halfW, p1.y), ImVec2(0, 0), ImVec2(0.5f * (1.0f - xf), 1));
-            dl->AddImage(texA, ImVec2(p1.x - halfW, p0.y), p1, ImVec2(1.0f - 0.5f * (1.0f - xf), 0), ImVec2(1, 1));
-        }
-        break;
-    }
-    case 6: { // Zoom
-        dl->AddImage(texA, p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * (1.0f - xf))));
-        float s = 0.25f + 0.75f * xf;
-        ImVec2 q0(cx - w * 0.5f * s, cy - h * 0.5f * s);
-        ImVec2 q1(cx + w * 0.5f * s, cy + h * 0.5f * s);
-        dl->AddImage(texB, q0, q1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * xf)));
-        break;
-    }
-    case 7: { // Satellite (orbiting scaling sweep)
-        dl->AddImage(texA, p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * (1.0f - xf * 0.85f))));
-        float ang = (1.0f - xf) * 3.14159265f * 1.5f;
-        float orbit = (1.0f - xf) * w * 0.28f;
-        float s = 0.22f + 0.78f * xf;
-        float bx = cx + std::cos(ang) * orbit;
-        float by = cy + std::sin(ang) * orbit * 0.55f;
-        ImVec2 q0(bx - w * 0.5f * s, by - h * 0.5f * s);
-        ImVec2 q1(bx + w * 0.5f * s, by + h * 0.5f * s);
-        dl->AddImage(texB, q0, q1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * std::min(1.0f, xf * 1.4f))));
-        break;
-    }
-    case 8: { // Blinds (6 vertical slats)
-        dl->AddImage(texA, p0, p1);
-        constexpr int slats = 6;
-        float sw = w / slats;
-        for (int i = 0; i < slats; ++i) {
-            float x0 = p0.x + i * sw;
-            float bw = sw * xf;
-            if (bw > 0.5f) {
-                float u0 = float(i) / slats, u1 = (float(i) + xf) / slats;
-                dl->AddImage(texB, ImVec2(x0, p0.y), ImVec2(x0 + bw, p1.y), ImVec2(u0, 0), ImVec2(u1, 1));
+    if (!texA && !texB) {
+        // Built-in live Audio Visualizer (manual: "displays visualizations when there is no video available")
+        dl->PushClipRect(p0, p1, true);
+        float energy = std::clamp(audioPeak * 1.4f, 0.05f, 1.0f);
+        if (visualMode == 0) { // Neon Spectrum Bars
+            constexpr int bars = 24;
+            float bw = w / bars;
+            for (int i = 0; i < bars; ++i) {
+                float wave = 0.5f + 0.5f * std::sin(timeSec * 4.5f + i * 0.55f) * std::cos(timeSec * 2.1f - i * 0.3f);
+                float bh = std::max(4.0f, h * 0.85f * energy * wave);
+                float x0 = p0.x + i * bw + 1.0f, x1 = x0 + bw - 2.0f;
+                ImU32 col = IM_COL32(int(30 + 210 * float(i) / bars), int(190 - 110 * float(i) / bars), 240, 230);
+                dl->AddRectFilled(ImVec2(x0, p1.y - bh), ImVec2(x1, p1.y), col, 2.0f);
+            }
+        } else if (visualMode == 1) { // Neon Tunnel
+            for (int r = 1; r <= 10; ++r) {
+                float phase = std::fmod(timeSec * 1.2f + r * 0.1f, 1.0f);
+                float rad = phase * std::max(w, h) * 0.65f * (0.85f + 0.35f * energy);
+                ImU32 col = IM_COL32(int(20 + 220 * phase), int(180 * (1.0f - phase)), 255, int(220 * (1.0f - phase * 0.6f)));
+                dl->AddCircle(ImVec2(cx, cy), rad, col, 32, 2.0f);
+            }
+        } else { // Pulse Rings + Horizon
+            dl->AddCircleFilled(ImVec2(cx, cy), std::min(w, h) * (0.14f + 0.28f * energy), IM_COL32(22, 165, 224, 90), 40);
+            dl->AddCircle(ImVec2(cx, cy), std::min(w, h) * (0.18f + 0.32f * energy), IM_COL32(245, 72, 88, 220), 40, 2.5f);
+            for (int i = 0; i < 6; ++i) {
+                float y = cy + (i + 1) * (h * 0.08f);
+                dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), IM_COL32(22, 165, 224, 120));
             }
         }
-        break;
+        dl->PopClipRect();
+        return;
     }
-    case 9: // Additive
-        dl->AddImage(texA, p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * std::min(1.0f, (1.0f - xf) * 1.5f))));
-        dl->AddImage(texB, p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * std::min(1.0f, xf * 1.5f))));
-        break;
-    default: // 0: Fade
-        dl->AddImage(texA, p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, 255));
-        dl->AddImage(texB, p0, p1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * xf)));
-        break;
+
+    // Video FX: Zoom Pulse (scales p0..p1 slightly on beat energy)
+    ImVec2 dp0 = p0, dp1 = p1;
+    if (videoFx == 2) {
+        float zoom = 1.0f + std::clamp(audioPeak * 0.14f, 0.0f, 0.14f);
+        dp0 = ImVec2(cx - w * 0.5f * zoom, cy - h * 0.5f * zoom);
+        dp1 = ImVec2(cx + w * 0.5f * zoom, cy + h * 0.5f * zoom);
+    }
+
+    xf = std::clamp(xf, 0.0f, 1.0f);
+    dl->PushClipRect(p0, p1, true);
+    if (texA && !texB) { dl->AddImage(texA, dp0, dp1); }
+    else if (!texA && texB) { dl->AddImage(texB, dp0, dp1); }
+    else {
+        const float dw = dp1.x - dp0.x, dh = dp1.y - dp0.y;
+        switch (transitionIdx) {
+        case 1: dl->AddImage(xf < 0.5f ? texA : texB, dp0, dp1); break;
+        case 2: {
+            float sx = dp0.x + dw * (1.0f - xf);
+            dl->AddImage(texA, dp0, ImVec2(sx, dp1.y), ImVec2(0, 0), ImVec2(1.0f - xf, 1));
+            dl->AddImage(texB, ImVec2(sx, dp0.y), dp1, ImVec2(1.0f - xf, 0), ImVec2(1, 1));
+            break;
+        }
+        case 3: {
+            float dx = dw * xf;
+            dl->AddImage(texA, ImVec2(dp0.x - dx, dp0.y), ImVec2(dp1.x - dx, dp1.y));
+            dl->AddImage(texB, ImVec2(dp0.x + dw - dx, dp0.y), ImVec2(dp1.x + dw - dx, dp1.y));
+            break;
+        }
+        case 4: {
+            float dy = dh * xf;
+            dl->AddImage(texA, ImVec2(dp0.x, dp0.y - dy), ImVec2(dp1.x, dp1.y - dy));
+            dl->AddImage(texB, ImVec2(dp0.x, dp0.y + dh - dy), ImVec2(dp1.x, dp1.y + dh - dy));
+            break;
+        }
+        case 5: {
+            dl->AddImage(texB, dp0, dp1);
+            float halfW = dw * 0.5f * (1.0f - xf);
+            if (halfW > 1.0f) {
+                dl->AddImage(texA, dp0, ImVec2(dp0.x + halfW, dp1.y), ImVec2(0, 0), ImVec2(0.5f * (1.0f - xf), 1));
+                dl->AddImage(texA, ImVec2(dp1.x - halfW, dp0.y), dp1, ImVec2(1.0f - 0.5f * (1.0f - xf), 0), ImVec2(1, 1));
+            }
+            break;
+        }
+        case 6: {
+            dl->AddImage(texA, dp0, dp1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * (1.0f - xf))));
+            float s = 0.25f + 0.75f * xf;
+            dl->AddImage(texB, ImVec2(cx - dw * 0.5f * s, cy - dh * 0.5f * s), ImVec2(cx + dw * 0.5f * s, cy + dh * 0.5f * s),
+                         ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * xf)));
+            break;
+        }
+        case 7: {
+            dl->AddImage(texA, dp0, dp1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * (1.0f - xf * 0.85f))));
+            float ang = (1.0f - xf) * 3.14159265f * 1.5f;
+            float orbit = (1.0f - xf) * dw * 0.28f;
+            float s = 0.22f + 0.78f * xf;
+            float bx = cx + std::cos(ang) * orbit, by = cy + std::sin(ang) * orbit * 0.55f;
+            dl->AddImage(texB, ImVec2(bx - dw * 0.5f * s, by - dh * 0.5f * s), ImVec2(bx + dw * 0.5f * s, by + dh * 0.5f * s),
+                         ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * std::min(1.0f, xf * 1.4f))));
+            break;
+        }
+        case 8: {
+            dl->AddImage(texA, dp0, dp1);
+            constexpr int slats = 6;
+            float sw = dw / slats;
+            for (int i = 0; i < slats; ++i) {
+                float x0 = dp0.x + i * sw, bw = sw * xf;
+                if (bw > 0.5f) dl->AddImage(texB, ImVec2(x0, dp0.y), ImVec2(x0 + bw, dp1.y), ImVec2(float(i) / slats, 0), ImVec2((float(i) + xf) / slats, 1));
+            }
+            break;
+        }
+        case 9:
+            dl->AddImage(texA, dp0, dp1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * std::min(1.0f, (1.0f - xf) * 1.5f))));
+            dl->AddImage(texB, dp0, dp1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * std::min(1.0f, xf * 1.5f))));
+            break;
+        default:
+            dl->AddImage(texA, dp0, dp1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, 255));
+            dl->AddImage(texB, dp0, dp1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, int(255 * xf)));
+            break;
+        }
+    }
+
+    // Post-Video FX overlays
+    if (videoFx == 1 && std::fmod(timeSec * 12.0f, 1.0f) < 0.35f) {
+        dl->AddRectFilled(p0, p1, IM_COL32(255, 255, 255, 110)); // Strobe flash
+    } else if (videoFx == 3) {
+        float barH = h * 0.12f;
+        dl->AddRectFilled(p0, ImVec2(p1.x, p0.y + barH), IM_COL32(0, 0, 0, 255));
+        dl->AddRectFilled(ImVec2(p0.x, p1.y - barH), p1, IM_COL32(0, 0, 0, 255)); // Cinema bars
+    } else if (videoFx == 4) {
+        dl->AddRectFilled(p0, p1, IM_COL32(22, 165, 224, 55)); // Neon Tint
     }
     dl->PopClipRect();
 }

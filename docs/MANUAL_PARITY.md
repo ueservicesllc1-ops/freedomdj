@@ -18,21 +18,20 @@ Estado: `[x]` Implementado · `[~]` Parcial · `[ ]` Pendiente.
 - [x] Loops (`1/2`, `1`, `2`, `4`, `8`, `16` beats, `< [N] >`)
 - [x] Pads (`Hot Cues`, `Rolls`, `Loops`, `Sampler`)
 - [x] Effects por deck (`Filter`, `Flanger`, `Echo`, `Reverb`, `Cut`)
-- [ ] 4 Decks simultáneos (A, B, C, D)
-- [ ] Slip Mode, Vinyl Brake / Backspin, Custom Buttons
+- [x] Slip Mode y Vinyl Brake (`BRK`) en ambos decks
+- [ ] 4 Decks simultáneos (A, B, C, D) y Custom Buttons
 
 ## 3. Mixer & Stems 2.0
 - [x] Audio Mixer: Trim, EQ 3 bandas con Kill, DJ Filter, Faders, VU LED, Limiter, Crossfader (3 curvas), PFL
 - [~] Stems 2.0: perillas `VOCAL / INSTRU / BEAT` en tiempo real (DSP inmediato; luego ONNX HTDemucs DirectML)
-- [x] Video Mixer: vista previa central, 10 transiciones (`Fade`, `Cut`, `Wipe`, `Slide`, `Vertical Slide`, `Doors`, `Zoom`, `Satellite`, `Blinds`, `Additive`), ventana `VIDEO OUT`
-- [ ] Video Visuals / Overlays de texto y logos / 2ª pantalla fullscreen directa
-- [ ] Scratch panel / Master panel dedicado
+- [x] Video Mixer: vista previa central (clic abre/cierra Video Out), Visualizador de audio en vivo (`Spectrum Bars`, `Neon Tunnel`, `Pulse Rings`), 10 transiciones, 5 Video FX (`Strobe`, `Zoom Pulse`, `Cinema Bars`, `Neon Tint`), ventana `VIDEO OUT`
+- [x] Scratch Mixer (waveforms verticales duales) y Master Panel (dial Master, Limiter ON, REC directo, diales de Cascos VOL/MIX)
 
 ## 4. Browser & Database
 - [x] Folder List (Local Music, Videos, Desktop, Downloads, Drives C:/D:/...)
 - [x] File List con búsqueda, carga rápida A/B y Drag & Drop
-- [x] SideView: `Sidelist`, `Sampler` (8 pads), `Automix` (mezcla automática + Mix Now)
-- [ ] SideView: `Karaoke` (CDG/MP4 + cola de cantantes), `Remixes`, `Clone`
+- [x] Side Toolbar (volver a carpeta anterior `<`, anclar accesos directos `+` de carpetas)
+- [x] SideView completo de 6 pestañas: `Sidelist`, `Remixes` (recomendaciones por BPM/Key), `Sampler` (8 pads), `Automix`, `Karaoke` (cola de cantantes + banner en Video Out), `Clone` (carpeta clonada)
 - [~] Database persistente (caché de BPM, Key Camelot, duración, historial, ratings, comentarios)
 - [ ] Smart Folders / Playlists / Importar iTunes/Rekordbox/Serato / OneLibrary
 

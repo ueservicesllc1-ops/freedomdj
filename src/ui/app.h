@@ -22,6 +22,11 @@ struct LyricLine {
     std::string text;
 };
 
+struct KaraokeEntry {
+    std::string singer;
+    std::filesystem::path track;
+};
+
 struct ScheduledEvent {
     std::string name;
     int action = 0;       // 0=Play Sample, 1=Mix Now, 2=Start Automix, 3=Play ShoutOut, 4=Video Overlay Text
@@ -113,6 +118,8 @@ private:
     std::array<VideoPlayer, 2> videos_;
     std::array<ID3D11ShaderResourceView*, 2> videoSrvs_{nullptr, nullptr};
     int videoTransition_ = 7; // default Satellite (like reference!)
+    int visualMode_ = 0;      // 0=Spectrum, 1=Neon Tunnel, 2=Pulse Rings
+    int videoFx_ = 0;         // 0=None, 1=Strobe, 2=Zoom Pulse, 3=Cinema Bars, 4=Neon Tint
     bool showVideoOut_ = false;
 
     // Mixer global UI state
@@ -185,13 +192,19 @@ private:
     std::vector<PendingLoad> completedLoads_;
     std::string statusBanner_;
 
-    // File browser + Sideview + Info
+    // File browser + Side Toolbar + 6-tab SideView + Info
     std::filesystem::path currentDir_;
+    std::vector<std::filesystem::path> folderHistory_;
+    std::vector<std::filesystem::path> folderShortcuts_;
+    std::filesystem::path clonedDir_;
+    std::vector<std::filesystem::directory_entry> clonedEntries_;
     std::vector<std::filesystem::directory_entry> dirEntries_;
     std::vector<std::string> drives_;
     std::vector<std::filesystem::path> sidelist_;
+    std::vector<KaraokeEntry> karaokeQueue_;
+    char singerNameBuf_[64] = "Guest Singer";
     std::filesystem::path selectedFile_;
-    int sideviewTab_ = 0; // 0=Sidelist, 1=Sampler, 2=Automix, 3=Karaoke
+    int sideviewTab_ = 0; // 0=Sidelist, 1=Remixes, 2=Sampler, 3=Automix, 4=Karaoke, 5=Clone
     char searchBuf_[128] = {};
 };
 

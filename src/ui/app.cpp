@@ -28,6 +28,8 @@ const char* kCurveLabels[]  = {"Const Power", "Linear", "Cut"};
 const double kLoopBeats[]   = {0.5, 1.0, 2.0, 4.0, 8.0, 16.0};
 const char*  kLoopLabels[]  = {"1/2", "1", "2", "4", "8", "16"};
 const char*  kVideoTrans[]  = {"Fade", "Cut", "Wipe", "Slide", "Vertical Slide", "Doors", "Zoom", "Satellite", "Blinds", "Additive"};
+const char*  kVisualModes[] = {"Spectrum Bars", "Neon Tunnel", "Pulse Rings"};
+const char*  kVideoFx[]     = {"None", "Strobe", "Zoom Pulse", "Cinema Bars", "Neon Tint"};
 
 // Freedom DJ hardware palette (cyan for Deck A, crimson for Deck B)
 const ImU32  kDeckCol[2]    = { IM_COL32(22, 165, 224, 255), IM_COL32(215, 42, 58, 255) };
@@ -317,9 +319,13 @@ void App::onDropFile(const std::string& path, bool rightHalf) {
 }
 
 void App::scanFolder(const std::filesystem::path& dir) {
-    dirEntries_.clear();
     std::error_code ec;
     if (!std::filesystem::exists(dir, ec)) return;
+    if (!currentDir_.empty() && currentDir_ != dir) {
+        folderHistory_.push_back(currentDir_);
+        if (folderHistory_.size() > 30) folderHistory_.erase(folderHistory_.begin());
+    }
+    dirEntries_.clear();
     currentDir_ = dir;
 
     std::vector<std::filesystem::directory_entry> dirs, files;
@@ -598,7 +604,8 @@ void App::render(float width, float height) {
             ui::RenderVideoTransition(ImGui::GetWindowDrawList(), p0, p1,
                                       reinterpret_cast<ImTextureID>(videoSrvs_[0]),
                                       reinterpret_cast<ImTextureID>(videoSrvs_[1]),
-                                      crossfader_, videoTransition_);
+                                      crossfader_, videoTransition_,
+                                      masterVuSmooth_, float(ImGui::GetTime()), visualMode_, videoFx_);
             if (!videoOverlayText_.empty()) {
                 ImDrawList* vdl = ImGui::GetWindowDrawList();
                 ImVec2 ts = ImGui::CalcTextSize(videoOverlayText_.c_str());
@@ -1018,23 +1025,31 @@ void App::drawDeck(int d, float width, float height) {
 
         ImGui::Dummy(ImVec2(0, 8));
 
-        // LOOP controls: <  [ 4 ]  >
-        ImGui::TextDisabled("LOOP");
-        float loopBtnW = (padColW - 12.0f) / 3.0f;
-        if (ui::HardwareButton("##lprev", "<", ImVec2(loopBtnW * 0.7f, 28), false, kDeckCol[d])) {
+        // LOOP controls: <  [ 4 ]  >  + SLIP + BRK (Vinyl Brake)
+        ImGui::TextDisabled("LOOP / DECK");
+        float loopBtnW = (padColW - 18.0f) / 5.0f;
+        if (ui::HardwareButton("##lprev", "<", ImVec2(loopBtnW * 0.7f, 26), false, kDeckCol[d])) {
             ui.loopIdx = std::max(0, ui.loopIdx - 1);
             if (deck.loopActive()) deck.loopBeats(kLoopBeats[ui.loopIdx]);
         }
-        ImGui::SameLine(0, 4);
-        if (ui::HardwareButton("##ltog", kLoopLabels[ui.loopIdx], ImVec2(loopBtnW * 1.4f, 28),
+        ImGui::SameLine(0, 3);
+        if (ui::HardwareButton("##ltog", kLoopLabels[ui.loopIdx], ImVec2(loopBtnW * 1.1f, 26),
                                deck.loopActive(), IM_COL32(230, 165, 25, 255), IM_COL32(15, 16, 20, 255))) {
             if (deck.loopActive()) deck.setLoopActive(false);
             else                   deck.loopBeats(kLoopBeats[ui.loopIdx]);
         }
-        ImGui::SameLine(0, 4);
-        if (ui::HardwareButton("##lnext", ">", ImVec2(loopBtnW * 0.7f, 28), false, kDeckCol[d])) {
+        ImGui::SameLine(0, 3);
+        if (ui::HardwareButton("##lnext", ">", ImVec2(loopBtnW * 0.7f, 26), false, kDeckCol[d])) {
             ui.loopIdx = std::min(5, ui.loopIdx + 1);
             if (deck.loopActive()) deck.loopBeats(kLoopBeats[ui.loopIdx]);
+        }
+        ImGui::SameLine(0, 6);
+        if (ui::HardwareButton("##slip", "SLIP", ImVec2(loopBtnW * 1.15f, 26), deck.slipMode(), kDeckCol[d])) {
+            deck.setSlipMode(!deck.slipMode());
+        }
+        ImGui::SameLine(0, 3);
+        if (ui::HardwareButton("##brk", "BRK", ImVec2(loopBtnW * 1.15f, 26), deck.isBraking(), IM_COL32(215, 42, 58, 255))) {
+            deck.brake();
         }
     }
     ImGui::EndGroup();
@@ -1092,14 +1107,16 @@ void App::drawCenterMixer(float width, float height) {
     ImGui::BeginChild("Mixer", ImVec2(width, height), true, ImGuiWindowFlags_NoScrollbar);
     ImVec2 wp = ImGui::GetWindowPos();
 
-    // Top AUDIO | VIDEO tabs
-    float tabW = (width - 12.0f) * 0.5f;
+    // Top 4 Mixer Tabs: AUDIO | VIDEO | SCRATCH | MASTER (exact manual spec!)
+    float tabW = (width - 12.0f) * 0.25f;
+    const char* mTabs[4] = {"AUDIO", "VIDEO", "SCRATCH", "MASTER"};
     ImGui::SetCursorScreenPos(ImVec2(wp.x + 6, wp.y + 6));
-    if (ui::HardwareButton("##tabA", "AUDIO", ImVec2(tabW, 22), mixerTab_ == 0, IM_COL32(62, 66, 74, 255)))
-        mixerTab_ = 0;
-    ImGui::SameLine(0, 0);
-    if (ui::HardwareButton("##tabV", "VIDEO", ImVec2(tabW, 22), mixerTab_ == 1, IM_COL32(62, 66, 74, 255)))
-        mixerTab_ = 1;
+    for (int t = 0; t < 4; ++t) {
+        if (t > 0) ImGui::SameLine(0, 0);
+        char tid[16]; std::snprintf(tid, sizeof(tid), "##mtab%d", t);
+        if (ui::HardwareButton(tid, mTabs[t], ImVec2(tabW, 22), mixerTab_ == t, IM_COL32(68, 74, 84, 255)))
+            mixerTab_ = t;
+    }
 
     const float faderTop = wp.y + 38.0f;
     const float faderW = 30.0f;
@@ -1181,30 +1198,95 @@ void App::drawCenterMixer(float width, float height) {
         ui::LedMeter(decks_[0].vuSmooth, 10.0f, faderH - 28.0f, 11);
         ImGui::SetCursorScreenPos(ImVec2(ledX + 12.0f, knobTop + 4.0f));
         ui::LedMeter(decks_[1].vuSmooth, 10.0f, faderH - 28.0f, 11);
-    } else {
-        // LIVE VIDEO MIXER PREVIEW + TRANSITION SELECTOR + 2ND SCREEN WINDOW
+    } else if (mixerTab_ == 1) {
+        // VIDEO MIXER: Live Preview (click to toggle Video Out!) + Transitions/Visuals + Video FX
         ImDrawList* dl = ImGui::GetWindowDrawList();
         float pvW = centerW - 8.0f;
-        float pvH = std::min(106.0f, pvW * 0.60f);
-        ImVec2 vp0(centerLeft + 4.0f, faderTop + 4.0f);
+        float pvH = std::min(96.0f, pvW * 0.58f);
+        ImVec2 vp0(centerLeft + 4.0f, faderTop + 2.0f);
         ImVec2 vp1(vp0.x + pvW, vp0.y + pvH);
         ui::RenderVideoTransition(dl, vp0, vp1,
                                   reinterpret_cast<ImTextureID>(videoSrvs_[0]),
                                   reinterpret_cast<ImTextureID>(videoSrvs_[1]),
-                                  crossfader_, videoTransition_);
-        dl->AddRect(vp0, vp1, IM_COL32(60, 65, 75, 255), 2.0f);
+                                  crossfader_, videoTransition_,
+                                  masterVuSmooth_, float(ImGui::GetTime()), visualMode_, videoFx_);
+        dl->AddRect(vp0, vp1, showVideoOut_ ? IM_COL32(22, 165, 224, 255) : IM_COL32(60, 65, 75, 255), 2.0f);
+        ImGui::SetCursorScreenPos(vp0);
+        if (ImGui::InvisibleButton("##vidpv", ImVec2(pvW, pvH))) showVideoOut_ = !showVideoOut_;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to open / close Video Output window");
 
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 8.0f));
-        ImGui::TextDisabled("TRANSITION");
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 24.0f));
+        bool hasVid = (videoSrvs_[0] != nullptr || videoSrvs_[1] != nullptr);
+        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 6.0f));
         ImGui::SetNextItemWidth(pvW);
-        ImGui::Combo("##vtrans", &videoTransition_, kVideoTrans, 10);
+        if (hasVid) ImGui::Combo("##vtrans", &videoTransition_, kVideoTrans, 10);
+        else        ImGui::Combo("##vvis", &visualMode_, kVisualModes, 3);
 
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 52.0f));
-        if (ui::HardwareButton("##vout", showVideoOut_ ? "CLOSE OUT" : "VIDEO OUT", ImVec2(pvW, 24),
+        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 32.0f));
+        ImGui::SetNextItemWidth(pvW);
+        ImGui::Combo("##vfx", &videoFx_, kVideoFx, 5);
+
+        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 58.0f));
+        if (ui::HardwareButton("##vout", showVideoOut_ ? "CLOSE OUT" : "VIDEO OUT", ImVec2(pvW, 22),
                                showVideoOut_, IM_COL32(22, 165, 224, 255))) {
             showVideoOut_ = !showVideoOut_;
         }
+    } else if (mixerTab_ == 2) {
+        // SCRATCH MIXER: Dual Vertically Scrolling Waveforms + Beat Lock
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 sp0(centerLeft + 4.0f, faderTop + 2.0f);
+        ImVec2 sp1(centerLeft + centerW - 4.0f, faderTop + faderH + 18.0f);
+        dl->AddRectFilled(sp0, sp1, IM_COL32(10, 11, 14, 255), 3.0f);
+        float sh = sp1.y - sp0.y, sw = sp1.x - sp0.x;
+        float midY = (sp0.y + sp1.y) * 0.5f;
+        const double vWin = 6.0;
+        for (int d = 0; d < 2; ++d) {
+            const auto& wf = decks_[d].analysis.waveform;
+            double dur = engine_.deck(d).durationSeconds();
+            double pos = engine_.deck(d).positionSeconds();
+            float colMidX = sp0.x + sw * (d == 0 ? 0.27f : 0.73f);
+            float maxAmp = sw * 0.21f;
+            if (dur > 0 && !wf.empty()) {
+                for (int y = 0; y < int(sh); y += 2) {
+                    double t = pos + (0.5 - double(y) / sh) * vWin;
+                    if (t < 0 || t >= dur) continue;
+                    int bin = std::clamp(int((t / dur) * wf.size()), 0, int(wf.size()) - 1);
+                    float pk = std::max(std::fabs(wf[bin].min), std::fabs(wf[bin].max));
+                    float amp = std::max(1.5f, pk * maxAmp);
+                    dl->AddLine(ImVec2(colMidX - amp, sp0.y + y), ImVec2(colMidX + amp, sp0.y + y), kDeckCol[d], 2.0f);
+                }
+            }
+        }
+        dl->AddLine(ImVec2(sp0.x, midY), ImVec2(sp1.x, midY), IM_COL32(245, 248, 255, 230), 1.5f);
+        dl->AddRect(sp0, sp1, IM_COL32(55, 60, 70, 255), 3.0f);
+    } else {
+        // MASTER PANEL: Master Vol dial, Limiter ON, REC, Master VU, Headphone VOL & MIX
+        float knobR = 18.0f;
+        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 10.0f, faderTop + 4.0f));
+        if (ui::RotaryKnob("##mstk", "MASTER", &masterGain_, 0.f, 1.25f, 1.0f, knobR, IM_COL32(40, 205, 115, 255)))
+            engine_.setMasterGain(masterGain_);
+
+        ImGui::SetCursorScreenPos(ImVec2(centerLeft + centerW - 58.0f, faderTop + 6.0f));
+        bool rec = engine_.recorder().isRecording();
+        if (ui::HardwareButton("##mrec", rec ? "STOP" : "REC", ImVec2(50, 24), rec, IM_COL32(220, 38, 48, 255))) {
+            if (rec) engine_.recorder().stop();
+            else     engine_.recorder().start(recordPath_, Engine::kSampleRate);
+        }
+        ImGui::SetCursorScreenPos(ImVec2(centerLeft + centerW - 58.0f, faderTop + 34.0f));
+        ImGui::TextColored(engine_.limiterReduction() < 0.98f ? ImVec4(1.f, 0.45f, 0.2f, 1.f) : ImVec4(0.35f, 0.9f, 0.5f, 1.f),
+                           "LIM ON");
+
+        // Headphone VOL & MIX dials
+        float hpY = faderTop + 76.0f;
+        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 10.0f, hpY));
+        if (ui::RotaryKnob("##hpvol", "HP VOL", &phonesGain_, 0.f, 1.2f, 0.8f, 16.0f, IM_COL32(22, 165, 224, 255)))
+            engine_.setHeadphoneGain(phonesGain_);
+        ImGui::SetCursorScreenPos(ImVec2(centerLeft + centerW - 44.0f, hpY));
+        if (ui::RotaryKnob("##hpmix", "CUE MIX", &phonesMix_, 0.f, 1.f, 0.5f, 16.0f, IM_COL32(22, 165, 224, 255), true))
+            engine_.setHeadphoneMix(phonesMix_);
+
+        // Master Stereo LED VU
+        ImGui::SetCursorScreenPos(ImVec2(centerLeft + centerW * 0.5f - 10.0f, faderTop + 136.0f));
+        ImGui::TextDisabled("MST %.0f%%", masterVuSmooth_ * 100.0f);
     }
 
     // Bottom Crossfader
@@ -1222,10 +1304,43 @@ void App::drawBrowser(float width, float height) {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2, 0));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.085f, 0.095f, 1.0f));
 
-    const float col1W = std::clamp(width * 0.16f, 175.0f, 230.0f);
-    const float col3W = std::clamp(width * 0.22f, 210.0f, 290.0f);
-    const float col4W = std::clamp(width * 0.18f, 180.0f, 250.0f);
-    const float col2W = std::max(240.0f, width - col1W - col3W - col4W - 6.0f);
+    const float toolW = 30.0f;
+    const float col1W = std::clamp(width * 0.15f, 160.0f, 215.0f);
+    const float col3W = std::clamp(width * 0.23f, 225.0f, 300.0f);
+    const float col4W = std::clamp(width * 0.17f, 175.0f, 240.0f);
+    const float col2W = std::max(230.0f, width - toolW - col1W - col3W - col4W - 8.0f);
+
+    // ---- Far-Left Side Toolbar (Back, Pin Shortcut, Pinned Folders) ----
+    ImGui::BeginChild("SideToolbar", ImVec2(toolW, height), true, ImGuiWindowFlags_NoScrollbar);
+    if (ui::HardwareButton("##fback", "<", ImVec2(22, 22), false, kDeckCol[0]) && !folderHistory_.empty()) {
+        auto prev = folderHistory_.back(); folderHistory_.pop_back();
+        showHistory_ = false;
+        currentDir_ = prev;
+        dirEntries_.clear();
+        std::error_code ec;
+        for (auto& e : std::filesystem::directory_iterator(prev, std::filesystem::directory_options::skip_permission_denied, ec)) {
+            if (e.is_directory(ec) || (e.is_regular_file(ec) && isMediaFile(e.path()))) dirEntries_.push_back(e);
+        }
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Previous folder");
+    ImGui::Dummy(ImVec2(0, 3));
+    if (ui::HardwareButton("##fpin", "+", ImVec2(22, 22), false, IM_COL32(40, 195, 105, 255))) {
+        if (!currentDir_.empty() && folderShortcuts_.size() < 4) folderShortcuts_.push_back(currentDir_);
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pin current folder shortcut");
+    for (int i = 0; i < int(folderShortcuts_.size()); ++i) {
+        ImGui::Dummy(ImVec2(0, 3));
+        char sid[16], slbl[8];
+        std::snprintf(sid, sizeof(sid), "##fsc%d", i);
+        std::snprintf(slbl, sizeof(slbl), "%d", i + 1);
+        if (ui::HardwareButton(sid, slbl, ImVec2(22, 22), currentDir_ == folderShortcuts_[i], kDeckCol[0])) {
+            showHistory_ = false; scanFolder(folderShortcuts_[i]);
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s (right-click: remove)", folderShortcuts_[i].string().c_str());
+        if (ImGui::IsItemClicked(1)) { folderShortcuts_.erase(folderShortcuts_.begin() + i); break; }
+    }
+    ImGui::EndChild();
+    ImGui::SameLine();
 
     // ---- Column 1: Folders Tree ----
     ImGui::BeginChild("FoldersPane", ImVec2(col1W, height), true);
@@ -1368,6 +1483,25 @@ void App::drawBrowser(float width, float height) {
             }
         }
     } else if (sideviewTab_ == 1) {
+        // REMIXES / HARMONIC RECOMMENDATIONS (matches BPM within ±8% of active deck!)
+        int activeD = engine_.deck(0).isPlaying() ? 0 : (engine_.deck(1).isPlaying() ? 1 : 0);
+        double refBpm = engine_.deck(activeD).bpm();
+        ImGui::TextDisabled("Compatible with Deck %c (%.1f BPM):", char('A' + activeD), refBpm);
+        int shown = 0;
+        for (const auto& [p, m] : library_.all()) {
+            if (p == decks_[activeD].path) continue;
+            if (refBpm > 0 && m.bpm > 0 && std::fabs(m.bpm - refBpm) / refBpm > 0.08) continue;
+            ImGui::PushID(600 + shown);
+            if (ImGui::SmallButton("A")) startLoadAsync(0, p);
+            ImGui::SameLine(0, 2);
+            if (ImGui::SmallButton("B")) startLoadAsync(1, p);
+            ImGui::SameLine();
+            ImGui::Text("%.0f %s %s", m.bpm, m.camelot.c_str(), std::filesystem::path(p).stem().string().c_str());
+            ImGui::PopID();
+            if (++shown >= 20) break;
+        }
+        if (shown == 0) ImGui::TextDisabled("Load & analyze more tracks to build recommendations.");
+    } else if (sideviewTab_ == 2) {
         // Real 8-pad Audio Sampler
         ImGui::SetNextItemWidth(col3W - 80);
         if (ImGui::SliderFloat("Vol##smp", &samplerGain_, 0.f, 1.2f, "%.0f%%"))
@@ -1389,7 +1523,7 @@ void App::drawBrowser(float width, float height) {
             }
         }
         ImGui::TextDisabled("Right-click pad to load custom audio");
-    } else if (sideviewTab_ == 2) {
+    } else if (sideviewTab_ == 3) {
         // Real Automix Engine
         if (ui::HardwareButton("##amx", automixOn_ ? "AUTOMIX: ON" : "AUTOMIX: OFF",
                                ImVec2(col3W - 18, 28), automixOn_, IM_COL32(30, 185, 95, 255))) {
@@ -1405,17 +1539,62 @@ void App::drawBrowser(float width, float height) {
         ImGui::Dummy(ImVec2(0, 6));
         ImGui::TextDisabled("Queue (%d tracks in Sidelist)", int(sidelist_.size()));
         if (automixFading_) ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.5f, 1.f), "Crossfading %.1fs / %.0fs...", automixElapsed_, automixFadeSec_);
+    } else if (sideviewTab_ == 4) {
+        // KARAOKE SINGER ROTATION MANAGER
+        ImGui::SetNextItemWidth(col3W - 76);
+        ImGui::InputTextWithHint("##singer", "Singer name...", singerNameBuf_, sizeof(singerNameBuf_));
+        ImGui::SameLine();
+        if (ImGui::SmallButton("+ ADD") && !selectedFile_.empty()) {
+            karaokeQueue_.push_back({singerNameBuf_, selectedFile_});
+        }
+        if (karaokeQueue_.empty()) {
+            ImGui::TextDisabled("Select a song in Browser, type");
+            ImGui::TextDisabled("singer name and click + ADD.");
+        } else {
+            for (int i = 0; i < int(karaokeQueue_.size()); ++i) {
+                ImGui::PushID(700 + i);
+                if (ImGui::SmallButton("GO")) {
+                    int target = engine_.deck(0).isPlaying() && !engine_.deck(1).isPlaying() ? 1 : 0;
+                    startLoadAsync(target, karaokeQueue_[i].track.string());
+                    videoOverlayText_ = "SINGER: " + karaokeQueue_[i].singer;
+                    videoOverlayTimer_ = 10.0f;
+                    showVideoOut_ = true;
+                    karaokeQueue_.erase(karaokeQueue_.begin() + i);
+                    ImGui::PopID();
+                    break;
+                }
+                ImGui::SameLine();
+                ImGui::Text("%s - %s", karaokeQueue_[i].singer.c_str(), karaokeQueue_[i].track.stem().string().c_str());
+                ImGui::PopID();
+            }
+        }
     } else {
-        ImGui::Dummy(ImVec2(0, 20));
-        ImGui::TextDisabled("Karaoke Queue (Phase 11)");
-        ImGui::TextDisabled("Tip: load MP4 lyric videos into");
-        ImGui::TextDisabled("Deck A/B + open VIDEO OUT.");
+        // CLONE FOLDER VIEW (browse a second folder inside SideView!)
+        if (ImGui::SmallButton("Clone Current Folder")) {
+            clonedDir_ = currentDir_;
+            clonedEntries_ = dirEntries_;
+        }
+        if (clonedDir_.empty()) {
+            ImGui::TextDisabled("Click above to clone focused folder.");
+        } else {
+            ImGui::TextDisabled("%s", clonedDir_.filename().string().c_str());
+            for (int i = 0; i < int(clonedEntries_.size()); ++i) {
+                if (clonedEntries_[i].is_directory()) continue;
+                ImGui::PushID(800 + i);
+                if (ImGui::SmallButton("A")) startLoadAsync(0, clonedEntries_[i].path().string());
+                ImGui::SameLine(0, 2);
+                if (ImGui::SmallButton("B")) startLoadAsync(1, clonedEntries_[i].path().string());
+                ImGui::SameLine();
+                ImGui::TextUnformatted(clonedEntries_[i].path().stem().string().c_str());
+                ImGui::PopID();
+            }
+        }
     }
     ImGui::EndChild();
 
-    const char* sTabs[] = {"Sidelist", "Sampler", "Automix", "Karaoke"};
-    float stW = (col3W - 20.0f) / 4.0f;
-    for (int t = 0; t < 4; ++t) {
+    const char* sTabs[] = {"List", "Mix", "Smp", "Auto", "Kara", "Cln"};
+    float stW = (col3W - 24.0f) / 6.0f;
+    for (int t = 0; t < 6; ++t) {
         if (t > 0) ImGui::SameLine(0, 2);
         char tid[16]; std::snprintf(tid, sizeof(tid), "##sv%d", t);
         if (ui::HardwareButton(tid, sTabs[t], ImVec2(stW, 20), sideviewTab_ == t, IM_COL32(60, 65, 75, 255)))

@@ -105,9 +105,39 @@ void Deck::render(float* out, unsigned frames, float mixGain) {
     if (kl != wasKeyLock_) { rb_->reset(); inputEnded_ = false; wasKeyLock_ = kl; }
 
     bool playing = playing_.load();
-    if (playing && !wasPlaying_) { rb_->reset(); inputEnded_ = false; }
+    if (playing && !wasPlaying_) { rb_->reset(); inputEnded_ = false; brakeFactor_ = 1.0f; slipPos_ = position_.load(); }
     wasPlaying_ = playing;
     if (!playing) { peak_.store(0.0f); return; }
+
+    // Slip mode: keep a background timeline advancing while looping; jump back when loop exits.
+    bool lp = loopActive_.load();
+    if (slip_.load()) {
+        if (lp && !wasLooping_) slipPos_ = position_.load();
+        if (lp) slipPos_ += double(frames) * rate_.load();
+        if (!lp && wasLooping_) {
+            double clamped = std::clamp(slipPos_, 0.0, double(t->frames() ? t->frames() - 1 : 0));
+            position_.store(clamped);
+            rb_->reset();
+        }
+    }
+    wasLooping_ = lp;
+
+    // Vinyl brake: smooth spin-down to 0 over ~0.6 s, then pause.
+    if (braking_.load()) {
+        brakeFactor_ -= float(frames) / float(t->sampleRate * 0.6);
+        if (brakeFactor_ <= 0.02f) {
+            braking_.store(false);
+            playing_.store(false);
+            brakeFactor_ = 1.0f;
+            peak_.store(0.0f);
+            return;
+        }
+        latency_.store(0.0);
+        renderLinear(out, frames, gain_.load() * mixGain, t);
+        return;
+    } else {
+        brakeFactor_ = 1.0f;
+    }
 
     const float g = gain_.load() * mixGain;
     if (kl) renderStretch(out, frames, g, t);
@@ -117,7 +147,7 @@ void Deck::render(float* out, unsigned frames, float mixGain) {
 void Deck::renderLinear(float* out, unsigned frames, float g, const Track* t) {
     const float* s = t->samples.data();
     const double total = double(t->frames());
-    const double rate = rate_.load();
+    const double rate = rate_.load() * double(brakeFactor_);
     double pos = position_.load();
     float peak = 0.0f;
 
@@ -143,7 +173,7 @@ void Deck::renderLinear(float* out, unsigned frames, float g, const Track* t) {
 void Deck::renderStretch(float* out, unsigned frames, float g, const Track* t) {
     const float* s = t->samples.data();
     const double total = double(t->frames());
-    const double rate = rate_.load();
+    const double rate = rate_.load() * double(brakeFactor_);
     const double ratio = 1.0 / rate;
     const double pitch = std::pow(2.0, keyShift_.load() / 12.0);
     if (ratio != lastRatio_) { rb_->setTimeRatio(ratio); lastRatio_ = ratio; }

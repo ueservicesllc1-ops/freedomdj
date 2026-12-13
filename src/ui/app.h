@@ -8,6 +8,7 @@
 
 #include "analysis/analyzer.h"
 #include "engine/engine.h"
+#include "library/library.h"
 #include "video/video_player.h"
 
 struct ID3D11Device;
@@ -26,6 +27,7 @@ struct DeckUiState {
     float trimDb = 0.0f;
     float eqLow = 0.0f, eqMid = 0.0f, eqHigh = 0.0f;
     bool killLow = false, killMid = false, killHigh = false;
+    float stemVocal = 1.0f, stemInstru = 1.0f, stemBeat = 1.0f;
     float filter = 0.0f;
     float fader = 1.0f;
     bool pfl = false;
@@ -77,6 +79,7 @@ private:
     void drawCenterMixer(float width, float height);
     void drawBrowser(float width, float height);
     void drawSettingsPopup();
+    void drawBpmEditorPopup();
     void drawKeyboardMap(float width);
     void updateAutomix(float dt);
     void triggerAutomixNow();
@@ -94,6 +97,11 @@ private:
 
     // Mixer global UI state
     int mixerTab_ = 0; // 0 = AUDIO, 1 = VIDEO
+    bool stemsMode_ = true; // default Stems (VOCAL/INSTRU/BEAT) like VirtualDJ Starter!
+    int bpmEditDeck_ = -1;
+    double lastTapSec_ = 0.0;
+    Library library_;
+    bool showHistory_ = false;
     float crossfader_ = 0.5f;
     int crossfaderCurve_ = 0;
     float masterGain_ = 0.85f;

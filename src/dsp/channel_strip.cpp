@@ -57,18 +57,45 @@ void ChannelStrip::process(float* io, unsigned frames) {
     const float targetTrim = std::pow(10.0f, trimDb_.load() / 20.0f);
     const float step = (targetTrim - trimGain_) / float(std::max(1u, frames));
     const bool eqActive = [&] { for (int b = 0; b < 3; ++b) if (lastEq_[b] != 0.0f) return true; return false; }();
+    if (!stemCoeffsReady_) {
+        stemLpC_ = BiquadCoeffs::lowpass(sr_, 220.0, 0.7071);
+        stemHpC_ = BiquadCoeffs::highpass(sr_, 4200.0, 0.7071);
+        stemCoeffsReady_ = true;
+    }
+    const bool stems = stemsMode_.load();
+    const float gVoc = std::clamp(stemVocal_.load(), 0.0f, 1.0f);
+    const float gIns = std::clamp(stemInstru_.load(), 0.0f, 1.0f);
+    const float gBeat = std::clamp(stemBeat_.load(), 0.0f, 1.0f);
+    const bool stemsActive = stems && (gVoc < 0.99f || gIns < 0.99f || gBeat < 0.99f);
+
     float pk = 0.f;
     for (unsigned i = 0; i < frames; ++i) {
         trimGain_ += step;
+        float lr[2] = { io[2 * i] * trimGain_, io[2 * i + 1] * trimGain_ };
         for (int ch = 0; ch < 2; ++ch) {
-            float x = io[2 * i + ch] * trimGain_;
+            float x = lr[ch];
             if (eqActive) for (int b = 0; b < 3; ++b) x = eqS_[b].process(ch, x, eqC_[b]);
             if (killLow_)  { x = killS_[0].process(ch, x, killC_[0]); x = killS_[1].process(ch, x, killC_[0]); }
             if (killHigh_) { x = killS_[2].process(ch, x, killC_[1]); x = killS_[3].process(ch, x, killC_[1]); }
             if (filterOn_) x = fS_.process(ch, x, fC_);
-            io[2 * i + ch] = x;
-            pk = std::max(pk, std::fabs(x));
+            lr[ch] = x;
         }
+        if (stemsActive) {
+            // Mid/Side + 3-band spectral stem isolation:
+            // Vocal = center mid-band (220Hz-4.2kHz), Beat = low (<220Hz) + high (>4.2kHz), Instru = stereo sides
+            float mid = 0.5f * (lr[0] + lr[1]);
+            float side = 0.5f * (lr[0] - lr[1]);
+            float mLow  = stemLpS_.process(0, mid, stemLpC_);
+            float mHigh = stemHpS_.process(0, mid, stemHpC_);
+            float mVoc  = mid - mLow - mHigh;
+            float mOut  = mVoc * gVoc + (mLow + mHigh) * gBeat;
+            float sOut  = side * gIns;
+            lr[0] = mOut + sOut;
+            lr[1] = mOut - sOut;
+        }
+        io[2 * i]     = lr[0];
+        io[2 * i + 1] = lr[1];
+        pk = std::max({pk, std::fabs(lr[0]), std::fabs(lr[1])});
     }
     trimGain_ = targetTrim;
     peak_.store(pk);

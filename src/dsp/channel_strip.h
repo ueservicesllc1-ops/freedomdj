@@ -23,6 +23,12 @@ public:
     void setFader(float v)             { fader_.store(v); }           // 0..1
     void setCue(bool on)               { cue_.store(on); }
 
+    // Real-time Stems 2.0 DSP isolation (0.0 = mute stem .. 1.0 = full stem)
+    void setStemsMode(bool on)         { stemsMode_.store(on); }
+    void setStemVocal(float v)         { stemVocal_.store(v); }
+    void setStemInstru(float v)        { stemInstru_.store(v); }
+    void setStemBeat(float v)          { stemBeat_.store(v); }
+
     float fader() const { return fader_.load(); }
     bool  cue() const { return cue_.load(); }
     float peak() const { return peak_.load(); }
@@ -38,8 +44,13 @@ private:
     std::array<std::atomic<float>, 3> eqDb_{{{0.f}, {0.f}, {0.f}}};
     std::array<std::atomic<bool>, 3> kill_{{{false}, {false}, {false}}};
     std::atomic<bool> cue_{false};
+    std::atomic<bool> stemsMode_{false};
+    std::atomic<float> stemVocal_{1.0f}, stemInstru_{1.0f}, stemBeat_{1.0f};
 
     // Audio-thread state.
+    BiquadCoeffs stemLpC_{}, stemHpC_{};
+    BiquadState stemLpS_{}, stemHpS_{};
+    bool stemCoeffsReady_ = false;
     std::array<BiquadCoeffs, 3> eqC_{};
     std::array<BiquadState, 3> eqS_{};
     BiquadCoeffs fC_{};

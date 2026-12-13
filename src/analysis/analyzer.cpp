@@ -118,6 +118,73 @@ Analysis analyzeTrack(const Track& t, int bins) {
     double period = 60.0 / a.bpm;
     while (firstSec - period >= 0) firstSec -= period;   // earliest beat in the track
     a.firstBeatSec = firstSec;
+
+    // ---- Musical Key Detection (12-bin chromagram + Krumhansl-Schmuckler profiles) ----
+    {
+        constexpr double kTwoPi = 6.28318530717958647692;
+        double chroma[12]{};
+        // Sample up to 12 evenly spaced 0.25s windows across the track (downsampled 4x for speed)
+        const size_t stepDown = 4;
+        const double dsSr = double(t.sampleRate) / stepDown;
+        const size_t winSamples = size_t(dsSr * 0.25);
+        const int nSlices = 12;
+        std::vector<float> buf(winSamples);
+
+        for (int s = 0; s < nSlices; ++s) {
+            size_t startF = frames * size_t(s + 1) / size_t(nSlices + 2);
+            if (startF + winSamples * stepDown >= frames) break;
+            for (size_t i = 0; i < winSamples; ++i) {
+                size_t idx = (startF + i * stepDown) * 2;
+                buf[i] = 0.5f * (t.samples[idx] + t.samples[idx + 1]);
+            }
+            for (int pc = 0; pc < 12; ++pc) {
+                double e = 0.0;
+                for (int oct = 2; oct <= 4; ++oct) {
+                    int midi = (oct + 1) * 12 + pc;
+                    double freq = 440.0 * std::pow(2.0, (midi - 69) / 12.0);
+                    double w = kTwoPi * freq / dsSr;
+                    double coeff = 2.0 * std::cos(w), s1 = 0.0, s2 = 0.0;
+                    for (size_t i = 0; i < winSamples; ++i) {
+                        double x = buf[i] + coeff * s1 - s2;
+                        s2 = s1; s1 = x;
+                    }
+                    double mag2 = s1 * s1 + s2 * s2 - coeff * s1 * s2;
+                    e += std::sqrt(std::max(0.0, mag2));
+                }
+                chroma[pc] += e;
+            }
+        }
+
+        static constexpr double kMaj[12] = {6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88};
+        static constexpr double kMin[12] = {6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17};
+        static const char* kMajNames[12] = {"C","Db","D","Eb","E","F","F#","G","Ab","A","Bb","B"};
+        static const char* kMinNames[12] = {"Cm","C#m","Dm","Ebm","Em","Fm","F#m","Gm","Abm","Am","Bbm","Bm"};
+        static const char* kMajCam[12]   = {"8B","3B","10B","5B","12B","7B","2B","9B","4B","11B","6B","1B"};
+        static const char* kMinCam[12]   = {"5A","12A","7A","2A","9A","4A","11A","6A","1A","8A","3A","10A"};
+
+        double meanC = 0.0; for (double v : chroma) meanC += v; meanC /= 12.0;
+        double bestCorr = -1e9; int bestKey = 0; bool bestMinor = false;
+        auto score = [&](const double prof[12], int shift) {
+            double meanP = 0.0; for (int i = 0; i < 12; ++i) meanP += prof[i]; meanP /= 12.0;
+            double num = 0, d1 = 0, d2 = 0;
+            for (int i = 0; i < 12; ++i) {
+                double a0 = chroma[(i + shift) % 12] - meanC;
+                double b0 = prof[i] - meanP;
+                num += a0 * b0; d1 += a0 * a0; d2 += b0 * b0;
+            }
+            return (d1 > 0 && d2 > 0) ? num / std::sqrt(d1 * d2) : -1.0;
+        };
+        for (int k = 0; k < 12; ++k) {
+            double sm = score(kMaj, k);
+            if (sm > bestCorr) { bestCorr = sm; bestKey = k; bestMinor = false; }
+            double sn = score(kMin, k);
+            if (sn > bestCorr) { bestCorr = sn; bestKey = k; bestMinor = true; }
+        }
+        if (meanC > 1e-4) {
+            a.key     = bestMinor ? kMinNames[bestKey] : kMajNames[bestKey];
+            a.camelot = bestMinor ? kMinCam[bestKey]   : kMajCam[bestKey];
+        }
+    }
     return a;
 }
 

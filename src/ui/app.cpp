@@ -356,7 +356,6 @@ void App::pollPendingLoads() {
 
         if (isVideoExt(r.path)) {
             videos_[r.deck].open(r.path);
-            mixerTab_ = 1; // auto-show VIDEO preview when a video is loaded
         } else {
             videos_[r.deck].close();
         }
@@ -627,8 +626,8 @@ void App::render(float width, float height) {
     drawTopBar(width);
     drawScrollingWaveforms(width, waveH);
 
-    // Symmetrical Deck A | Center Mixer | Deck B
-    const float mixerW = std::clamp(width * 0.205f, 250.0f, 300.0f);
+    // Symmetrical Deck A | Unified Center Mixer | Deck B
+    const float mixerW = std::clamp(width * 0.225f, 276.0f, 330.0f);
     const float deckW = (width - mixerW) * 0.5f;
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
@@ -703,21 +702,22 @@ void App::drawTopBar(float width) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 wp = ImGui::GetWindowPos();
 
-    // Brand badge (Freedom DJ: red in Starter, silver in Pro like manual!)
-    ImU32 logoBg = (layoutMode_ >= 2) ? IM_COL32(150, 156, 166, 255) : IM_COL32(195, 32, 42, 255);
-    ImU32 logoFg = (layoutMode_ >= 2) ? IM_COL32(18, 20, 24, 255) : IM_COL32(255, 255, 255, 255);
-    dl->AddRectFilled(ImVec2(wp.x + 8, wp.y + 5), ImVec2(wp.x + 110, wp.y + 28), logoBg, 3.0f);
-    dl->AddText(ImVec2(wp.x + 15, wp.y + 8), logoFg, "FREEDOM DJ");
+    // Sleek Freedom DJ Pro typographic wordmark (matching the mockup!)
+    dl->AddText(ImVec2(wp.x + 12, wp.y + 9), IM_COL32(240, 244, 250, 255), "FREEDOM");
+    dl->AddText(ImVec2(wp.x + 82, wp.y + 9), IM_COL32(145, 152, 165, 255), "DJ");
 
-    ImGui::SetCursorPos(ImVec2(118, 6));
+    ImGui::SetCursorPos(ImVec2(114, 6));
     ImGui::SetNextItemWidth(104);
-    const char* layouts[] = {"STARTER", "ESSENTIALS", "PRO", "PERFORMANCE"};
+    const char* layouts[] = {"PRO DECK", "STARTER", "ESSENTIALS", "PERFORMANCE"};
     ImGui::Combo("##layout", &layoutMode_, layouts, 4);
 
-    // SANDBOX, SHOUTOUT, EVENT SCHEDULER (from Top Section manual!)
-    ImGui::SameLine(0, 6);
+    ImGui::SameLine(0, 8);
+    ImGui::TextDisabled("AUDIO: 48.0kHz");
+
+    // SANDBOX, SHOUTOUT, EVENT SCHEDULER
+    ImGui::SameLine(0, 8);
     bool sbx = engine_.isSandbox();
-    if (ui::HardwareButton("##sbx", sbx ? "SANDBOX ON" : "SANDBOX", ImVec2(sbx ? 88.f : 68.f, 22), sbx,
+    if (ui::HardwareButton("##sbx", sbx ? "SANDBOX ON" : "SANDBOX", ImVec2(sbx ? 86.f : 66.f, 22), sbx,
                            IM_COL32(225, 145, 20, 255), IM_COL32(15, 16, 20, 255))) {
         engine_.setSandbox(!sbx);
     }
@@ -726,11 +726,11 @@ void App::drawTopBar(float width) {
         ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "%s", formatTime(engine_.sandboxPositionSeconds()).c_str());
     }
     ImGui::SameLine(0, 4);
-    if (ui::HardwareButton("##shout", "SHOUT", ImVec2(52, 22), engine_.isAnnouncementPlaying(), IM_COL32(22, 165, 224, 255))) {
+    if (ui::HardwareButton("##shout", "SHOUT", ImVec2(50, 22), engine_.isAnnouncementPlaying(), IM_COL32(22, 165, 224, 255))) {
         openShoutOut_ = true;
     }
     ImGui::SameLine(0, 4);
-    if (ui::HardwareButton("##sched", "SCHED", ImVec2(52, 22), schedulerRunning_, IM_COL32(40, 195, 105, 255))) {
+    if (ui::HardwareButton("##sched", "SCHED", ImVec2(50, 22), schedulerRunning_, IM_COL32(40, 195, 105, 255))) {
         openScheduler_ = true;
     }
     if (engine_.recorder().isRecording()) {
@@ -1044,7 +1044,7 @@ void App::drawDeck(int d, float width, float height) {
             }
         }
         ImGui::Dummy(ImVec2(0, 3));
-        // 4 Performance Pads
+        // 4 Performance Pads with glowing top-left LED squares (exact Freedom DJ Pro mockup!)
         float padW = (padColW - 12.0f) / 4.0f;
         for (int i = 0; i < 4; ++i) {
             if (i > 0) ImGui::SameLine(0, 4);
@@ -1053,10 +1053,10 @@ void App::drawDeck(int d, float width, float height) {
             bool active = false;
             if (ui.padMode == 0) {
                 active = deck.hasHotCue(i);
-                std::snprintf(plbl, sizeof(plbl), active ? "CUE %d*" : "CUE %d", i + 1);
+                std::snprintf(plbl, sizeof(plbl), "Pad %d", i + 1);
             } else if (ui.padMode == 1) {
                 const char* rlbl[] = {"1/4", "1/2", "1", "2"};
-                std::snprintf(plbl, sizeof(plbl), "ROLL %s", rlbl[i]);
+                std::snprintf(plbl, sizeof(plbl), "Roll %s", rlbl[i]);
             } else if (ui.padMode == 2) {
                 const char* llbl[] = {"1 B", "2 B", "4 B", "8 B"};
                 std::snprintf(plbl, sizeof(plbl), "%s", llbl[i]);
@@ -1066,7 +1066,8 @@ void App::drawDeck(int d, float width, float height) {
                 std::snprintf(plbl, sizeof(plbl), "%s", engine_.sampler().padName(sp).c_str());
                 active = engine_.sampler().isPlaying(sp);
             }
-            if (ui::HardwareButton(pid, plbl, ImVec2(padW, 34), active, kPadCols[i])) {
+            ImU32 ledCol = (d == 0) ? kDeckColHi[0] : kPadCols[i];
+            if (ui::LedPad(pid, plbl, ImVec2(padW, 38), active, ledCol)) {
                 if (ui.padMode == 0) {
                     if (deck.hasHotCue(i)) deck.triggerHotCue(i);
                     else                   deck.setHotCue(i);
@@ -1202,8 +1203,9 @@ void App::drawCenterMixer(float width, float height) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.165f, 0.175f, 0.19f, 1.0f));
     ImGui::BeginChild("Mixer", ImVec2(width, height), true, ImGuiWindowFlags_NoScrollbar);
     ImVec2 wp = ImGui::GetWindowPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    // Top 4 Mixer Tabs: AUDIO | VIDEO | SCRATCH | MASTER (exact manual spec!)
+    // Top 4 Mixer Tabs: AUDIO | VIDEO | SCRATCH | MASTER
     float tabW = (width - 12.0f) * 0.25f;
     const char* mTabs[4] = {"AUDIO", "VIDEO", "SCRATCH", "MASTER"};
     ImGui::SetCursorScreenPos(ImVec2(wp.x + 6, wp.y + 6));
@@ -1214,73 +1216,95 @@ void App::drawCenterMixer(float width, float height) {
             mixerTab_ = t;
     }
 
-    const float faderTop = wp.y + 38.0f;
-    const float faderW = 30.0f;
-    const float faderH = std::clamp(height - 150.0f, 110.0f, 175.0f);
+    auto computeVideoXf = [&]() -> float {
+        bool pA = engine_.deck(0).isPlaying() && videoSrvs_[0] != nullptr;
+        bool pB = engine_.deck(1).isPlaying() && videoSrvs_[1] != nullptr;
+        if (pA && !pB && crossfader_ < 0.95f) return 0.0f;
+        if (pB && !pA && crossfader_ > 0.05f) return 1.0f;
+        return crossfader_;
+    };
 
-    // Left Channel A Fader + PFL
-    ImGui::SetCursorScreenPos(ImVec2(wp.x + 12.0f, faderTop));
-    if (ui::VerticalFader("##fadA", &decks_[0].fader, 0.0f, 1.0f, 1.0f, faderW, faderH, kDeckCol[0], false))
-        engine_.strip(0).setFader(decks_[0].fader);
-    ImGui::SetCursorScreenPos(ImVec2(wp.x + 10.0f, faderTop + faderH + 8.0f));
-    if (ui::HardwareButton("##pflA", "CUE", ImVec2(faderW + 4.0f, 24), decks_[0].pfl, kDeckCol[0])) {
-        decks_[0].pfl = !decks_[0].pfl;
-        engine_.strip(0).setCue(decks_[0].pfl);
-    }
-
-    // Right Channel B Fader + PFL
-    float rightFX = wp.x + width - faderW - 12.0f;
-    ImGui::SetCursorScreenPos(ImVec2(rightFX, faderTop));
-    if (ui::VerticalFader("##fadB", &decks_[1].fader, 0.0f, 1.0f, 1.0f, faderW, faderH, kDeckCol[1], false))
-        engine_.strip(1).setFader(decks_[1].fader);
-    ImGui::SetCursorScreenPos(ImVec2(rightFX - 2.0f, faderTop + faderH + 8.0f));
-    if (ui::HardwareButton("##pflB", "CUE", ImVec2(faderW + 4.0f, 24), decks_[1].pfl, kDeckCol[1])) {
-        decks_[1].pfl = !decks_[1].pfl;
-        engine_.strip(1).setCue(decks_[1].pfl);
-    }
-
-    // Center area between faders
-    float centerLeft = wp.x + faderW + 20.0f;
-    float centerW = width - (faderW + 20.0f) * 2.0f;
+    const float contentTop = wp.y + 34.0f;
+    const float bottomBarY = wp.y + height - 38.0f;
 
     if (mixerTab_ == 0) {
-        // STEMS (VOCAL/INSTRU/BEAT) vs EQ (HIGH/MID/LOW) mode switch
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + centerW * 0.5f - 48.0f, faderTop - 4.0f));
-        if (ui::HardwareButton("##stmsw", stemsMode_ ? "STEMS" : "EQ", ImVec2(96, 18), stemsMode_, IM_COL32(55, 110, 175, 255))) {
+        // ---- UNIFIED FREEDOM DJ PRO MIXER (matches exact mockup!) ----
+        // Top Row: DECK 1 VU | Live Video Preview + Transition | DECK 2 VU
+        const float vuSideW = 24.0f;
+        const float pvW = width - (vuSideW + 14.0f) * 2.0f;
+        const float pvH = std::clamp(pvW * 0.56f, 66.0f, 88.0f);
+
+        // DECK 1 dual segmented VU bar
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + 8, contentTop));
+        ImGui::TextDisabled("D1");
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + 8, contentTop + 16));
+        ui::SegmentedVuBar(decks_[0].vuSmooth, 10.0f, pvH - 12.0f, 12);
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + 20, contentTop + 16));
+        ui::SegmentedVuBar(decks_[0].vuSmooth * 0.92f, 10.0f, pvH - 12.0f, 12);
+
+        // Live 16:9 Video Preview in center top (click to toggle Video Out!)
+        ImVec2 vp0(wp.x + vuSideW + 14.0f, contentTop + 2.0f);
+        ImVec2 vp1(vp0.x + pvW, vp0.y + pvH);
+        ui::RenderVideoTransition(dl, vp0, vp1,
+                                  reinterpret_cast<ImTextureID>(videoSrvs_[0]),
+                                  reinterpret_cast<ImTextureID>(videoSrvs_[1]),
+                                  computeVideoXf(), videoTransition_,
+                                  masterVuSmooth_, float(ImGui::GetTime()), visualMode_, videoFx_);
+        dl->AddRect(vp0, vp1, showVideoOut_ ? IM_COL32(22, 165, 224, 255) : IM_COL32(55, 60, 70, 255), 2.0f);
+        ImGui::SetCursorScreenPos(vp0);
+        if (ImGui::InvisibleButton("##vidpv0", ImVec2(pvW, pvH))) showVideoOut_ = !showVideoOut_;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to open / close Video Output");
+
+        // DECK 2 dual segmented VU bar
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + width - 30, contentTop));
+        ImGui::TextDisabled("D2");
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + width - 30, contentTop + 16));
+        ui::SegmentedVuBar(decks_[1].vuSmooth, 10.0f, pvH - 12.0f, 12);
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + width - 18, contentTop + 16));
+        ui::SegmentedVuBar(decks_[1].vuSmooth * 0.92f, 10.0f, pvH - 12.0f, 12);
+
+        // Transition dropdown + EQ/STEMS switch right beneath video preview
+        float row2Y = vp1.y + 6.0f;
+        ImGui::SetCursorScreenPos(ImVec2(vp0.x, row2Y));
+        ImGui::SetNextItemWidth(pvW - 54.0f);
+        ImGui::Combo("##vtrans0", &videoTransition_, kVideoTrans, 10);
+        ImGui::SameLine(0, 4);
+        if (ui::HardwareButton("##stmsw", stemsMode_ ? "STEM" : "EQ", ImVec2(50, 22), stemsMode_, IM_COL32(55, 110, 175, 255))) {
             stemsMode_ = !stemsMode_;
             engine_.strip(0).setStemsMode(stemsMode_);
             engine_.strip(1).setStemsMode(stemsMode_);
         }
 
-        float knobTop = faderTop + 18.0f;
-        float knobR = 14.5f;
-        float rowGap = 45.0f;
-        float colAX = centerLeft + 4.0f;
-        float colBX = centerLeft + centerW - knobR * 2.0f - 4.0f;
-        float ledX  = centerLeft + centerW * 0.5f - 11.0f;
+        // Middle Row: Left 3 Knobs | Dual Channel Faders flanking Center Master VU | Right 3 Knobs
+        float midTop = row2Y + 28.0f;
+        float midAvailH = std::max(105.0f, bottomBarY - midTop - 6.0f);
+        float knobR = 13.5f;
+        float rowGap = std::min(43.0f, midAvailH / 3.0f);
+        float colAX = wp.x + 12.0f;
+        float colBX = wp.x + width - knobR * 2.0f - 12.0f;
 
         auto knobCol = [&](int d, float x) {
             auto& u = decks_[d];
             auto& st = engine_.strip(d);
             ImGui::PushID(200 + d);
             if (stemsMode_) {
-                ImGui::SetCursorScreenPos(ImVec2(x, knobTop));
-                if (ui::RotaryKnob("##voc", "VOCAL", &u.stemVocal, 0.f, 1.f, 1.f, knobR, kDeckCol[d], false, u.stemVocal < 0.05f))
+                ImGui::SetCursorScreenPos(ImVec2(x, midTop));
+                if (ui::RotaryKnob("##voc", "VOC", &u.stemVocal, 0.f, 1.f, 1.f, knobR, kDeckCol[d], false, u.stemVocal < 0.05f))
                     st.setStemVocal(u.stemVocal);
-                ImGui::SetCursorScreenPos(ImVec2(x, knobTop + rowGap));
-                if (ui::RotaryKnob("##ins", "INSTRU", &u.stemInstru, 0.f, 1.f, 1.f, knobR, kDeckCol[d], false, u.stemInstru < 0.05f))
+                ImGui::SetCursorScreenPos(ImVec2(x, midTop + rowGap));
+                if (ui::RotaryKnob("##ins", "INS", &u.stemInstru, 0.f, 1.f, 1.f, knobR, kDeckCol[d], false, u.stemInstru < 0.05f))
                     st.setStemInstru(u.stemInstru);
-                ImGui::SetCursorScreenPos(ImVec2(x, knobTop + rowGap * 2.0f));
+                ImGui::SetCursorScreenPos(ImVec2(x, midTop + rowGap * 2.0f));
                 if (ui::RotaryKnob("##bt", "BEAT", &u.stemBeat, 0.f, 1.f, 1.f, knobR, kDeckCol[d], false, u.stemBeat < 0.05f))
                     st.setStemBeat(u.stemBeat);
             } else {
-                ImGui::SetCursorScreenPos(ImVec2(x, knobTop));
-                if (ui::RotaryKnob("##hi", "HIGH", &u.eqHigh, -24.f, 6.f, 0.f, knobR, kDeckCol[d], true, u.killHigh))
+                ImGui::SetCursorScreenPos(ImVec2(x, midTop));
+                if (ui::RotaryKnob("##hi", "HI", &u.eqHigh, -24.f, 6.f, 0.f, knobR, kDeckCol[d], true, u.killHigh))
                     st.setEqDb(ChannelStrip::High, u.eqHigh);
-                ImGui::SetCursorScreenPos(ImVec2(x, knobTop + rowGap));
+                ImGui::SetCursorScreenPos(ImVec2(x, midTop + rowGap));
                 if (ui::RotaryKnob("##mid", "MID", &u.eqMid, -24.f, 6.f, 0.f, knobR, kDeckCol[d], true, u.killMid))
                     st.setEqDb(ChannelStrip::Mid, u.eqMid);
-                ImGui::SetCursorScreenPos(ImVec2(x, knobTop + rowGap * 2.0f));
+                ImGui::SetCursorScreenPos(ImVec2(x, midTop + rowGap * 2.0f));
                 if (ui::RotaryKnob("##low", "LOW", &u.eqLow, -24.f, 6.f, 0.f, knobR, kDeckCol[d], true, u.killLow))
                     st.setEqDb(ChannelStrip::Low, u.eqLow);
             }
@@ -1289,55 +1313,54 @@ void App::drawCenterMixer(float width, float height) {
         knobCol(0, colAX);
         knobCol(1, colBX);
 
-        // Stereo LED VU meters in the center
-        ImGui::SetCursorScreenPos(ImVec2(ledX, knobTop + 4.0f));
-        ui::LedMeter(decks_[0].vuSmooth, 10.0f, faderH - 28.0f, 11);
-        ImGui::SetCursorScreenPos(ImVec2(ledX + 12.0f, knobTop + 4.0f));
-        ui::LedMeter(decks_[1].vuSmooth, 10.0f, faderH - 28.0f, 11);
+        // Dual Channel Faders + Dual Master VU Meter right between them!
+        float cx = wp.x + width * 0.5f;
+        float chFadH = std::min(115.0f, midAvailH - 6.0f);
+        float chFadY = midTop + 4.0f;
+        ImGui::SetCursorScreenPos(ImVec2(cx - 50.0f, chFadY));
+        if (ui::VerticalFader("##fadA", &decks_[0].fader, 0.0f, 1.0f, 1.0f, 26.0f, chFadH, kDeckCol[0], false))
+            engine_.strip(0).setFader(decks_[0].fader);
+
+        ImGui::SetCursorScreenPos(ImVec2(cx - 12.0f, chFadY + 4.0f));
+        ui::SegmentedVuBar(masterVuSmooth_, 10.0f, chFadH - 8.0f, 14);
+        ImGui::SetCursorScreenPos(ImVec2(cx + 2.0f, chFadY + 4.0f));
+        ui::SegmentedVuBar(masterVuSmooth_ * 0.96f, 10.0f, chFadH - 8.0f, 14);
+
+        ImGui::SetCursorScreenPos(ImVec2(cx + 24.0f, chFadY));
+        if (ui::VerticalFader("##fadB", &decks_[1].fader, 0.0f, 1.0f, 1.0f, 26.0f, chFadH, kDeckCol[1], false))
+            engine_.strip(1).setFader(decks_[1].fader);
     } else if (mixerTab_ == 1) {
-        // VIDEO MIXER: Live Preview (click to toggle Video Out!) + Transitions/Visuals + Video FX
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        float pvW = centerW - 8.0f;
-        float pvH = std::min(96.0f, pvW * 0.58f);
-        ImVec2 vp0(centerLeft + 4.0f, faderTop + 2.0f);
+        // Dedicated VIDEO controls
+        float pvW = width - 20.0f;
+        float pvH = std::min(125.0f, pvW * 0.56f);
+        ImVec2 vp0(wp.x + 10.0f, contentTop + 4.0f);
         ImVec2 vp1(vp0.x + pvW, vp0.y + pvH);
-        bool pA = engine_.deck(0).isPlaying() && videoSrvs_[0] != nullptr;
-        bool pB = engine_.deck(1).isPlaying() && videoSrvs_[1] != nullptr;
-        float vXf = (pA && !pB && crossfader_ < 0.95f) ? 0.0f : ((pB && !pA && crossfader_ > 0.05f) ? 1.0f : crossfader_);
         ui::RenderVideoTransition(dl, vp0, vp1,
                                   reinterpret_cast<ImTextureID>(videoSrvs_[0]),
                                   reinterpret_cast<ImTextureID>(videoSrvs_[1]),
-                                  vXf, videoTransition_,
+                                  computeVideoXf(), videoTransition_,
                                   masterVuSmooth_, float(ImGui::GetTime()), visualMode_, videoFx_);
         dl->AddRect(vp0, vp1, showVideoOut_ ? IM_COL32(22, 165, 224, 255) : IM_COL32(60, 65, 75, 255), 2.0f);
         ImGui::SetCursorScreenPos(vp0);
         if (ImGui::InvisibleButton("##vidpv", ImVec2(pvW, pvH))) showVideoOut_ = !showVideoOut_;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to open / close Video Output window");
 
-        bool hasVid = (videoSrvs_[0] != nullptr || videoSrvs_[1] != nullptr);
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 6.0f));
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + 10.0f, vp1.y + 8.0f));
         ImGui::SetNextItemWidth(pvW);
-        if (hasVid) ImGui::Combo("##vtrans", &videoTransition_, kVideoTrans, 10);
-        else        ImGui::Combo("##vvis", &visualMode_, kVisualModes, 3);
-
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 32.0f));
+        ImGui::Combo("##vtrans", &videoTransition_, kVideoTrans, 10);
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + 10.0f, vp1.y + 34.0f));
         ImGui::SetNextItemWidth(pvW);
         ImGui::Combo("##vfx", &videoFx_, kVideoFx, 5);
-
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 4.0f, vp1.y + 58.0f));
-        if (ui::HardwareButton("##vout", showVideoOut_ ? "CLOSE OUT" : "VIDEO OUT", ImVec2(pvW * 0.62f, 22),
-                               showVideoOut_, IM_COL32(22, 165, 224, 255))) {
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + 10.0f, vp1.y + 60.0f));
+        if (ui::HardwareButton("##vout", showVideoOut_ ? "CLOSE VIDEO OUT" : "OPEN VIDEO OUT", ImVec2(pvW * 0.65f, 24),
+                               showVideoOut_, IM_COL32(22, 165, 224, 255)))
             showVideoOut_ = !showVideoOut_;
-        }
-        ImGui::SameLine(0, 3);
-        if (ui::HardwareButton("##vedit", "EDIT", ImVec2(pvW * 0.35f, 22), false, IM_COL32(64, 112, 168, 255))) {
+        ImGui::SameLine(0, 4);
+        if (ui::HardwareButton("##vedit", "EDIT", ImVec2(pvW * 0.33f, 24), false, IM_COL32(64, 112, 168, 255)))
             openVideoEditor_ = true;
-        }
     } else if (mixerTab_ == 2) {
-        // SCRATCH MIXER: Dual Vertically Scrolling Waveforms + Beat Lock
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        ImVec2 sp0(centerLeft + 4.0f, faderTop + 2.0f);
-        ImVec2 sp1(centerLeft + centerW - 4.0f, faderTop + faderH + 18.0f);
+        // SCRATCH MIXER: Dual Vertically Scrolling Waveforms
+        ImVec2 sp0(wp.x + 10.0f, contentTop + 4.0f);
+        ImVec2 sp1(wp.x + width - 10.0f, bottomBarY - 8.0f);
         dl->AddRectFilled(sp0, sp1, IM_COL32(10, 11, 14, 255), 3.0f);
         float sh = sp1.y - sp0.y, sw = sp1.x - sp0.x;
         float midY = (sp0.y + sp1.y) * 0.5f;
@@ -1362,41 +1385,41 @@ void App::drawCenterMixer(float width, float height) {
         dl->AddLine(ImVec2(sp0.x, midY), ImVec2(sp1.x, midY), IM_COL32(245, 248, 255, 230), 1.5f);
         dl->AddRect(sp0, sp1, IM_COL32(55, 60, 70, 255), 3.0f);
     } else {
-        // MASTER PANEL: Master Vol dial, Limiter ON, REC, Master VU, Headphone VOL & MIX
-        float knobR = 18.0f;
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 10.0f, faderTop + 4.0f));
-        if (ui::RotaryKnob("##mstk", "MASTER", &masterGain_, 0.f, 1.25f, 1.0f, knobR, IM_COL32(40, 205, 115, 255)))
+        // MASTER PANEL
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + 24.0f, contentTop + 14.0f));
+        if (ui::RotaryKnob("##mstk", "MASTER", &masterGain_, 0.f, 1.25f, 1.0f, 20.0f, IM_COL32(40, 205, 115, 255)))
             engine_.setMasterGain(masterGain_);
-
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + centerW - 58.0f, faderTop + 6.0f));
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + width - 92.0f, contentTop + 16.0f));
         bool rec = engine_.recorder().isRecording();
-        if (ui::HardwareButton("##mrec", rec ? "STOP" : "REC", ImVec2(50, 24), rec, IM_COL32(220, 38, 48, 255))) {
+        if (ui::HardwareButton("##mrec", rec ? "STOP REC" : "REC WAV", ImVec2(76, 28), rec, IM_COL32(220, 38, 48, 255))) {
             if (rec) engine_.recorder().stop();
             else     engine_.recorder().start(recordPath_, Engine::kSampleRate);
         }
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + centerW - 58.0f, faderTop + 34.0f));
-        ImGui::TextColored(engine_.limiterReduction() < 0.98f ? ImVec4(1.f, 0.45f, 0.2f, 1.f) : ImVec4(0.35f, 0.9f, 0.5f, 1.f),
-                           "LIM ON");
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + width - 92.0f, contentTop + 50.0f));
+        ImGui::TextColored(engine_.limiterReduction() < 0.98f ? ImVec4(1.f, 0.45f, 0.2f, 1.f) : ImVec4(0.35f, 0.9f, 0.5f, 1.f), "LIMITER ON");
 
-        // Headphone VOL & MIX dials
-        float hpY = faderTop + 76.0f;
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + 10.0f, hpY));
-        if (ui::RotaryKnob("##hpvol", "HP VOL", &phonesGain_, 0.f, 1.2f, 0.8f, 16.0f, IM_COL32(22, 165, 224, 255)))
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + 24.0f, contentTop + 100.0f));
+        if (ui::RotaryKnob("##hpvol", "HP VOL", &phonesGain_, 0.f, 1.2f, 0.8f, 18.0f, IM_COL32(22, 165, 224, 255)))
             engine_.setHeadphoneGain(phonesGain_);
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + centerW - 44.0f, hpY));
-        if (ui::RotaryKnob("##hpmix", "CUE MIX", &phonesMix_, 0.f, 1.f, 0.5f, 16.0f, IM_COL32(22, 165, 224, 255), true))
+        ImGui::SetCursorScreenPos(ImVec2(wp.x + width - 66.0f, contentTop + 100.0f));
+        if (ui::RotaryKnob("##hpmix", "CUE MIX", &phonesMix_, 0.f, 1.f, 0.5f, 18.0f, IM_COL32(22, 165, 224, 255), true))
             engine_.setHeadphoneMix(phonesMix_);
-
-        // Master Stereo LED VU
-        ImGui::SetCursorScreenPos(ImVec2(centerLeft + centerW * 0.5f - 10.0f, faderTop + 136.0f));
-        ImGui::TextDisabled("MST %.0f%%", masterVuSmooth_ * 100.0f);
     }
 
-    // Bottom Crossfader
-    float xfW = width - 24.0f;
-    ImGui::SetCursorScreenPos(ImVec2(wp.x + 12.0f, wp.y + height - 42.0f));
-    if (ui::HorizontalCrossfader("##xfader", &crossfader_, xfW, 30.0f, kDeckCol[0], kDeckCol[1])) {
+    // Bottom Row (always visible!): CUE A | Crossfader | CUE B (exact Freedom DJ Pro mockup!)
+    ImGui::SetCursorScreenPos(ImVec2(wp.x + 10.0f, bottomBarY));
+    if (ui::HardwareButton("##pflA", "CUE", ImVec2(36, 28), decks_[0].pfl, kDeckCol[0])) {
+        decks_[0].pfl = !decks_[0].pfl;
+        engine_.strip(0).setCue(decks_[0].pfl);
+    }
+    ImGui::SetCursorScreenPos(ImVec2(wp.x + 52.0f, bottomBarY));
+    if (ui::HorizontalCrossfader("##xfader", &crossfader_, width - 104.0f, 28.0f, kDeckCol[0], kDeckCol[1])) {
         engine_.setCrossfader(crossfader_);
+    }
+    ImGui::SetCursorScreenPos(ImVec2(wp.x + width - 46.0f, bottomBarY));
+    if (ui::HardwareButton("##pflB", "CUE", ImVec2(36, 28), decks_[1].pfl, kDeckCol[1])) {
+        decks_[1].pfl = !decks_[1].pfl;
+        engine_.strip(1).setCue(decks_[1].pfl);
     }
 
     ImGui::EndChild();

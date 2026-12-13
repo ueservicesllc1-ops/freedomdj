@@ -37,4 +37,10 @@ bool HardwareButton(const char* id, const char* label, ImVec2 size, bool active,
                     ImU32 activeBg, ImU32 activeText = IM_COL32(255, 255, 255, 255),
                     ImU32 idleBg = IM_COL32(42, 45, 50, 255));
 
+// Performance Pad with glowing top-left LED indicator dot (matches Freedom DJ Pro mockup).
+bool LedPad(const char* id, const char* label, ImVec2 size, bool active, ImU32 ledCol);
+
+// Segmented gradient bar VU meter (cyan/green -> yellow -> red rectangular LED bars).
+void SegmentedVuBar(float level, float width, float height, int segments = 14);
+
 } // namespace fdj::ui

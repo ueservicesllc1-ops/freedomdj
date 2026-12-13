@@ -232,75 +232,71 @@ float JogWheel(const char* id, float radius, double angleRad, bool playing, ImU3
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    // Drop shadow & recessed base
-    dl->AddCircleFilled(ImVec2(center.x, center.y + 3.0f), radius + 1.0f, IM_COL32(6, 7, 9, 210), 64);
-    dl->AddCircleFilled(center, radius, IM_COL32(18, 20, 24, 255), 64);
-    dl->AddCircle(center, radius, active ? accentCol : IM_COL32(62, 66, 75, 255), 64, active ? 2.0f : 1.2f);
+    // Metallic brushed silver/gunmetal bevel outer ring (exact Freedom DJ Pro platter look)
+    dl->AddCircleFilled(ImVec2(center.x, center.y + 3.0f), radius + 1.5f, IM_COL32(6, 7, 9, 225), 64);
+    dl->AddCircleFilled(center, radius, IM_COL32(72, 76, 84, 255), 64);
+    dl->AddCircle(center, radius, active ? accentCol : IM_COL32(138, 144, 156, 230), 64, active ? 2.2f : 1.5f);
+    dl->AddCircleFilled(center, radius * 0.94f, IM_COL32(34, 37, 42, 255), 64);
+    dl->AddCircle(center, radius * 0.94f, IM_COL32(115, 122, 134, 180), 64, 1.0f);
 
-    // Outer stroboscope dots (classic Technics/VirtualDJ platter look)
+    // Subtle stroboscope tick ring
     const int dots = 60;
-    float dotR = radius * 0.92f;
+    float dotR = radius * 0.90f;
     for (int i = 0; i < dots; ++i) {
         float a = float(angleRad) + (float(i) / dots) * 2.0f * kPi;
         ImVec2 dp(center.x + std::cos(a) * dotR, center.y + std::sin(a) * dotR);
         bool major = (i % 5 == 0);
-        dl->AddCircleFilled(dp, major ? 1.8f : 1.1f,
-                            major ? IM_COL32(185, 192, 204, 210) : IM_COL32(110, 116, 128, 160), 6);
+        dl->AddCircleFilled(dp, major ? 1.5f : 0.9f,
+                            major ? IM_COL32(195, 202, 214, 200) : IM_COL32(110, 116, 128, 140), 6);
     }
 
-    // Main vinyl surface (or live circular video platter!)
-    float vinylR = radius * 0.84f;
-    float labelR = radius * 0.42f;
+    // Glossy black vinyl platter with concentric grooves
+    float vinylR = radius * 0.85f;
+    float labelR = radius * 0.48f;
+    dl->AddCircleFilled(center, vinylR, IM_COL32(16, 18, 22, 255), 64);
+    for (int g = 1; g <= 7; ++g) {
+        float gr = labelR + (vinylR - labelR) * (float(g) / 8.0f);
+        dl->AddCircle(center, gr, IM_COL32(34, 38, 46, 185), 56, 1.0f);
+    }
+
+    // Glowing accent playback ring around center LCD / video disc
+    dl->AddCircle(center, labelR + 3.0f, playing ? accentCol : IM_COL32(68, 74, 86, 220), 48, playing ? 2.6f : 1.5f);
+
+    // Spinning vinyl position marker line
+    float a = float(angleRad);
+    float ca = std::cos(a), sa = std::sin(a);
+    dl->AddLine(ImVec2(center.x + ca * (labelR + 5.0f), center.y + sa * (labelR + 5.0f)),
+                ImVec2(center.x + ca * (vinylR - 4.0f), center.y + sa * (vinylR - 4.0f)),
+                IM_COL32(235, 242, 255, 230), 2.5f);
+
+    // Center circular LCD / Live Video Disc (just like Freedom DJ Pro mockup!)
     if (videoTex) {
-        // Draw circular video disc inside the platter (center-cropped square UVs for 16:9 video)
-        ImVec2 vp0(center.x - vinylR, center.y - vinylR);
-        ImVec2 vp1(center.x + vinylR, center.y + vinylR);
+        ImVec2 vp0(center.x - labelR, center.y - labelR);
+        ImVec2 vp1(center.x + labelR, center.y + labelR);
         dl->AddImageRounded(videoTex, vp0, vp1, ImVec2(0.18f, 0.0f), ImVec2(0.82f, 1.0f),
-                            IM_COL32(255, 255, 255, 255), vinylR);
-        dl->AddCircle(center, vinylR, playing ? accentCol : IM_COL32(90, 96, 108, 220), 64, playing ? 2.5f : 1.5f);
-        // Subtle vinyl center hole + spinning marker
-        float a = float(angleRad);
-        float ca = std::cos(a), sa = std::sin(a);
-        dl->AddLine(ImVec2(center.x + ca * 14.0f, center.y + sa * 14.0f),
-                    ImVec2(center.x + ca * (vinylR - 3.0f), center.y + sa * (vinylR - 3.0f)),
-                    IM_COL32(255, 255, 255, 190), 2.2f);
-        dl->AddCircleFilled(center, 11.0f, IM_COL32(24, 26, 30, 210), 24);
-        dl->AddCircle(center, 11.0f, IM_COL32(180, 186, 198, 200), 24, 1.0f);
-        dl->AddCircleFilled(center, 3.0f, IM_COL32(220, 225, 235, 255), 12);
-    } else {
-        dl->AddCircleFilled(center, vinylR, IM_COL32(22, 24, 28, 255), 64);
-
-        // Subtle concentric vinyl grooves
-        for (int g = 1; g <= 7; ++g) {
-            float gr = vinylR * (0.46f + 0.072f * g);
-            dl->AddCircle(center, gr, IM_COL32(36, 39, 46, 180), 48, 1.0f);
+                            IM_COL32(255, 255, 255, 255), labelR);
+        dl->AddCircle(center, labelR, IM_COL32(20, 22, 26, 220), 48, 1.5f);
+        if (bpm > 0.0) {
+            char bbuf[24];
+            std::snprintf(bbuf, sizeof(bbuf), "%.2f", bpm);
+            ImVec2 ts = ImGui::CalcTextSize(bbuf);
+            dl->AddRectFilled(ImVec2(center.x - ts.x * 0.5f - 4, center.y + labelR * 0.25f - 2),
+                              ImVec2(center.x + ts.x * 0.5f + 4, center.y + labelR * 0.25f + ts.y + 2),
+                              IM_COL32(10, 12, 16, 185), 3.0f);
+            dl->AddText(ImVec2(center.x - ts.x * 0.5f, center.y + labelR * 0.25f), IM_COL32(240, 245, 255, 255), bbuf);
         }
-
-        // Accent playback ring around center label
-        dl->AddCircle(center, labelR + 3.0f, playing ? accentCol : IM_COL32(68, 72, 82, 200), 48, playing ? 2.5f : 1.5f);
-
-        // Spinning vinyl position marker line (white/accent)
-        float a = float(angleRad);
-        float ca = std::cos(a), sa = std::sin(a);
-        dl->AddLine(ImVec2(center.x + ca * (labelR + 4.0f), center.y + sa * (labelR + 4.0f)),
-                    ImVec2(center.x + ca * (vinylR - 3.0f), center.y + sa * (vinylR - 3.0f)),
-                    IM_COL32(240, 245, 255, 235), 2.8f);
-
-        // Center label disc
-        dl->AddCircleFilled(center, labelR, IM_COL32(30, 33, 39, 255), 40);
-        dl->AddCircle(center, labelR, IM_COL32(72, 76, 86, 220), 40, 1.2f);
-        // Spindle dot
-        dl->AddCircleFilled(center, 3.0f, IM_COL32(150, 156, 168, 255), 12);
-
-        // Center brand text ("FREEDOM DJ") + BPM
+    } else {
+        dl->AddCircleFilled(center, labelR, IM_COL32(24, 28, 34, 255), 48);
+        dl->AddCircle(center, labelR, IM_COL32(76, 82, 94, 220), 48, 1.2f);
+        dl->AddCircleFilled(center, 3.0f, IM_COL32(160, 168, 180, 255), 12);
         if (centerLabel && centerLabel[0]) {
             ImVec2 ts = ImGui::CalcTextSize(centerLabel);
             dl->AddText(ImVec2(center.x - ts.x * 0.5f, center.y - ts.y - 5.0f),
-                        IM_COL32(215, 222, 234, 230), centerLabel);
+                        IM_COL32(220, 228, 240, 235), centerLabel);
         }
         if (bpm > 0.0) {
             char bbuf[24];
-            std::snprintf(bbuf, sizeof(bbuf), "%.1f BPM", bpm);
+            std::snprintf(bbuf, sizeof(bbuf), "%.2f", bpm);
             ImVec2 ts = ImGui::CalcTextSize(bbuf);
             dl->AddText(ImVec2(center.x - ts.x * 0.5f, center.y + 6.0f), accentCol, bbuf);
         }
@@ -370,6 +366,55 @@ bool HardwareButton(const char* id, const char* label, ImVec2 size, bool active,
     ImVec2 tp((p0.x + p1.x - ts.x) * 0.5f, (p0.y + p1.y - ts.y) * 0.5f);
     dl->AddText(tp, active ? activeText : IM_COL32(215, 220, 230, 255), label);
     return pressed;
+}
+
+bool LedPad(const char* id, const char* label, ImVec2 size, bool active, ImU32 ledCol) {
+    ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImVec2 p1(p0.x + size.x, p0.y + size.y);
+    bool pressed = ImGui::InvisibleButton(id, size);
+    bool hovered = ImGui::IsItemHovered();
+    bool held = ImGui::IsItemActive();
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImU32 bg = held ? IM_COL32(60, 65, 75, 255) : (hovered ? IM_COL32(48, 52, 60, 255) : IM_COL32(36, 39, 45, 255));
+    dl->AddRectFilled(p0, p1, bg, 4.0f);
+    dl->AddRect(p0, p1, active ? ledCol : IM_COL32(64, 68, 78, 220), 4.0f, 0, active ? 1.5f : 1.0f);
+
+    // Top-left glowing square LED indicator (exact Freedom DJ Pro mockup!)
+    ImVec2 l0(p0.x + 6.0f, p0.y + 5.0f), l1(p0.x + 12.0f, p0.y + 11.0f);
+    dl->AddRectFilled(l0, l1, active ? ledCol : IM_COL32(75, 82, 95, 190), 1.5f);
+    if (active) dl->AddRect(ImVec2(l0.x - 1, l0.y - 1), ImVec2(l1.x + 1, l1.y + 1), ledCol, 2.0f);
+
+    ImVec2 ts = ImGui::CalcTextSize(label);
+    dl->AddText(ImVec2((p0.x + p1.x - ts.x) * 0.5f, p1.y - ts.y - 6.0f),
+                active ? IM_COL32(245, 248, 255, 255) : IM_COL32(190, 196, 208, 255), label);
+    return pressed;
+}
+
+void SegmentedVuBar(float level, float width, float height, int segments) {
+    ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p0, ImVec2(p0.x + width, p0.y + height), IM_COL32(14, 16, 20, 255), 2.0f);
+
+    float db = level > 1e-5f ? 20.0f * std::log10(level) : -60.0f;
+    float norm = std::clamp((db + 42.0f) / 42.0f, 0.0f, 1.0f);
+    int lit = int(std::round(norm * segments));
+
+    float segH = (height - 4.0f) / float(segments);
+    for (int i = 0; i < segments; ++i) {
+        float y1 = p0.y + height - 2.0f - i * segH;
+        float y0 = y1 - segH + 1.5f;
+        ImU32 col = IM_COL32(30, 34, 42, 255);
+        if (i < lit) {
+            float frac = float(i) / float(segments);
+            if (frac >= 0.85f)      col = IM_COL32(255, 55, 65, 255);   // red peak
+            else if (frac >= 0.68f) col = IM_COL32(255, 205, 40, 255);  // amber
+            else if (frac >= 0.35f) col = IM_COL32(35, 225, 130, 255);  // green
+            else                    col = IM_COL32(25, 185, 235, 255);  // cyan base
+        }
+        dl->AddRectFilled(ImVec2(p0.x + 2, y0), ImVec2(p0.x + width - 2, y1), col, 1.0f);
+    }
+    ImGui::Dummy(ImVec2(width, height));
 }
 
 void RenderVideoTransition(ImDrawList* dl, ImVec2 p0, ImVec2 p1,

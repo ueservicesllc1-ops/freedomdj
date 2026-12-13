@@ -316,7 +316,7 @@ struct Host {
             res.deck = d;
             res.path = utf8Path;
             res.track = fdj::loadTrack(utf8Path, fdj::Engine::kSampleRate);
-            if (res.track) res.analysis = fdj::analyzeTrack(*res.track, 600);
+            if (res.track) res.analysis = fdj::analyzeTrack(*res.track, 6000);
             std::lock_guard<std::mutex> lk(loadMtx);
             readyLoads.push_back(std::move(res));
         }).detach();
@@ -346,10 +346,16 @@ struct Host {
             if (!r.analysis.key.empty()) { m.key = r.analysis.key; m.camelot = r.analysis.camelot; }
             library.recordPlayed(r.path);
 
-            std::vector<float> peaks;
+            std::vector<int> peaks, rms, hiBand;
             peaks.reserve(r.analysis.waveform.size());
-            for (const auto& b : r.analysis.waveform)
-                peaks.push_back(std::round(std::max(std::fabs(b.min), std::fabs(b.max)) * 1000.f) / 1000.f);
+            rms.reserve(r.analysis.waveform.size());
+            hiBand.reserve(r.analysis.waveform.size());
+            for (const auto& b : r.analysis.waveform) {
+                float pk = std::max(std::fabs(b.min), std::fabs(b.max));
+                peaks.push_back(std::clamp(int(std::lrint(pk * 255.0f)), 0, 255));
+                rms.push_back(std::clamp(int(std::lrint(b.rms * 255.0f)), 0, 255));
+                hiBand.push_back(std::clamp(int(std::lrint(b.high * 255.0f)), 0, 255));
+            }
 
             auto p = utf8ToPath(r.path);
             deckIsVideo[r.deck] = isVideoExt(p);
@@ -364,7 +370,9 @@ struct Host {
                 {"key", r.analysis.key},
                 {"camelot", r.analysis.camelot},
                 {"duration", dur},
-                {"waveform", peaks}
+                {"waveform", peaks},
+                {"wfRms", rms},
+                {"wfHigh", hiBand}
             };
             postJson(loadedMsg);
             postVideoJson({{"type", "deckLoaded"}, {"deck", r.deck}, {"path", r.path}, {"isVideo", deckIsVideo[r.deck]}});

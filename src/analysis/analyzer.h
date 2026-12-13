@@ -7,7 +7,11 @@
 
 namespace fdj {
 
-struct WaveformBin { float min, max; };
+struct WaveformBin {
+    float min = 0.f, max = 0.f;
+    float rms = 0.f;             // body energy for DAW two-tone core
+    float low = 0.f, mid = 0.f, high = 0.f; // 3-band frequency energy (normalized 0..1)
+};
 
 struct Analysis {
     double bpm = 0.0;            // 0 = not detected

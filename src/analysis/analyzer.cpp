@@ -50,18 +50,45 @@ double combScore(const std::vector<float>& o, double period, double phase) {
 Analysis analyzeTrack(const Track& t, int bins) {
     Analysis a;
 
-    // ---- Waveform overview ----
+    // ---- High-Resolution DAW Waveform (Peak + RMS + 3-Band Low/Mid/High energy) ----
     const size_t frames = t.frames();
     if (frames == 0) return a;
     a.waveform.resize(bins);
+    // Fast 1-pole crossover filters at ~250 Hz and ~3500 Hz for 3-band DAW frequency coloring
+    constexpr double kTwoPi = 6.28318530717958647692;
+    const float lpAlpha = float(1.0 - std::exp(-kTwoPi * 250.0 / double(t.sampleRate)));
+    const float hpAlpha = float(1.0 - std::exp(-kTwoPi * 3500.0 / double(t.sampleRate)));
+    float lpState = 0.f, hpState = 0.f;
+
     for (int b = 0; b < bins; ++b) {
-        size_t f0 = frames * b / bins, f1 = std::max(f0 + 1, frames * (b + 1) / bins);
-        float mn = 1.f, mx = -1.f;
+        size_t f0 = frames * size_t(b) / size_t(bins);
+        size_t f1 = std::max(f0 + 1, frames * size_t(b + 1) / size_t(bins));
+        float mn = 0.f, mx = 0.f;
+        double sumSq = 0.0, eLow = 0.0, eMid = 0.0, eHigh = 0.0;
+        size_t cnt = 0;
         for (size_t f = f0; f < f1 && f < frames; ++f) {
-            float m = 0.5f * (t.samples[f*2] + t.samples[f*2+1]);
-            mn = std::min(mn, m); mx = std::max(mx, m);
+            float m = 0.5f * (t.samples[f * 2] + t.samples[f * 2 + 1]);
+            if (m < mn) mn = m;
+            if (m > mx) mx = m;
+            sumSq += double(m) * m;
+
+            lpState += lpAlpha * (m - lpState);
+            hpState += hpAlpha * (m - hpState);
+            float lo = lpState;
+            float hi = m - hpState;
+            float md = m - lo - hi;
+            eLow  += double(lo) * lo;
+            eMid  += double(md) * md;
+            eHigh += double(hi) * hi;
+            ++cnt;
         }
-        a.waveform[b] = {mn, mx};
+        float invN = cnt ? float(1.0 / double(cnt)) : 1.0f;
+        float rms = std::sqrt(float(sumSq) * invN);
+        float l = std::sqrt(float(eLow) * invN);
+        float md = std::sqrt(float(eMid) * invN);
+        float h = std::sqrt(float(eHigh) * invN);
+        float tot = l + md + h + 1e-6f;
+        a.waveform[b] = {mn, mx, rms, l / tot, md / tot, h / tot};
     }
 
     // ---- Tempo ----

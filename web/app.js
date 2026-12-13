@@ -19,8 +19,8 @@
     svTab: "sidelist",
     automix: false,
     decks: [
-      { title: "", path: "", isVideo: false, bpm: 0, firstBeat: 0, dur: 0, pos: 0, playing: false, rate: 1, vu: 0, waveform: [], padMode: 0, loopIdx: 3, pfl: false },
-      { title: "", path: "", isVideo: false, bpm: 0, firstBeat: 0, dur: 0, pos: 0, playing: false, rate: 1, vu: 0, waveform: [], padMode: 0, loopIdx: 3, pfl: false }
+      { title: "", path: "", isVideo: false, bpm: 0, firstBeat: 0, dur: 0, pos: 0, playing: false, rate: 1, vu: 0, waveform: [], wfRms: [], wfHigh: [], padMode: 0, loopIdx: 3, pfl: false },
+      { title: "", path: "", isVideo: false, bpm: 0, firstBeat: 0, dur: 0, pos: 0, playing: false, rate: 1, vu: 0, waveform: [], wfRms: [], wfHigh: [], padMode: 0, loopIdx: 3, pfl: false }
     ]
   };
   const LOOP_BEATS = [0.5, 1, 2, 4, 8, 16];
@@ -128,9 +128,18 @@
     }
   }
 
-  // ---- High-DPI Waveforms ----
+  // ---- Studio DAW High-DPI Anti-Aliased Waveforms (Peak Envelope + Luminous RMS Core) ----
   const rhythmCanvas = document.getElementById("rhythmCanvas");
   const ovCanvases = [document.getElementById("ov0"), document.getElementById("ov1")];
+
+  function sampleArr(arr, frac) {
+    const n = arr.length;
+    if (!n) return 0;
+    const f = Math.max(0, Math.min(n - 1, frac * (n - 1)));
+    const i0 = Math.floor(f), i1 = Math.min(n - 1, i0 + 1);
+    const t = f - i0;
+    return ((arr[i0] + (arr[i1] - arr[i0]) * t) / 255.0);
+  }
 
   function drawRhythmWave() {
     const dpr = window.devicePixelRatio || 1;
@@ -140,30 +149,34 @@
     }
     const ctx = rhythmCanvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#080a0d"; ctx.fillRect(0, 0, w, h);
 
+    // Deep DAW dark background with subtle horizontal lane separation
+    ctx.fillStyle = "#080a0e";
+    ctx.fillRect(0, 0, w, h);
     const half = h / 2;
-    ctx.strokeStyle = "#1c2028"; ctx.beginPath(); ctx.moveTo(0, half); ctx.lineTo(w, half); ctx.stroke();
+    ctx.strokeStyle = "#1a1f28";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, half); ctx.lineTo(w, half); ctx.stroke();
 
     const win = state.waveZoom;
-    const cols = [["#128ac4", "#48d4ff"], ["#c42436", "#ff6878"]];
+    const palettes = [
+      { outerTop: "#0e6fa8", outerMid: "#1cb4f0", edge: "rgba(95,218,255,0.85)", rmsTop: "#5ce0ff", rmsMid: "#d8f8ff", center: "rgba(35,175,235,0.22)" },
+      { outerTop: "#9c192a", outerMid: "#e8344a", edge: "rgba(255,115,132,0.85)", rmsTop: "#ff7486", rmsMid: "#ffe0e4", center: "rgba(230,52,74,0.22)" }
+    ];
 
     for (let d = 0; d < 2; d++) {
       const dk = state.decks[d];
+      const top = d === 0 ? 3 : half + 2, sh = half - 5, mid = top + sh / 2, amp = sh * 0.46;
+      const pal = palettes[d];
+
+      // Subtle DAW zero-crossing centerline
+      ctx.strokeStyle = pal.center;
+      ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke();
+
       if (!dk.dur || !dk.waveform.length) continue;
-      const top = d === 0 ? 4 : half + 2, sh = half - 6, mid = top + sh / 2, amp = sh * 0.44;
       const t0 = dk.pos - win / 2, t1 = dk.pos + win / 2;
-      const wf = dk.waveform, n = wf.length;
 
-      for (let x = 0; x < w; x += 2) {
-        const t = t0 + (x / w) * win;
-        if (t < 0 || t >= dk.dur) continue;
-        const pk = wf[Math.min(n - 1, Math.floor((t / dk.dur) * n))];
-        const bh = Math.max(1.5, pk * amp);
-        ctx.fillStyle = cols[d][0]; ctx.fillRect(x, mid - bh, 2, bh * 2);
-        ctx.fillStyle = cols[d][1]; ctx.fillRect(x, mid - bh * 0.42, 2, bh * 0.84);
-      }
-
+      // Subtle background beatgrid lines first (behind the waveform, like a real DAW!)
       if (dk.bpm > 0) {
         const per = 60 / dk.bpm;
         const n0 = Math.floor((Math.max(0, t0) - dk.firstBeat) / per);
@@ -171,19 +184,83 @@
         for (let b = n0; b <= n1; b++) {
           const bt = dk.firstBeat + b * per;
           if (bt < t0 || bt > t1) continue;
-          const bx = ((bt - t0) / win) * w;
+          const bx = Math.round(((bt - t0) / win) * w) + 0.5;
           const down = (b % 4 === 0);
-          ctx.fillStyle = down ? "rgba(255,255,255,0.85)" : "rgba(200,210,225,0.35)";
-          ctx.fillRect(bx - 0.5, top, 1, sh);
-          if (down) { ctx.beginPath(); ctx.arc(bx, top + 3, 2.2, 0, Math.PI * 2); ctx.fill(); }
+          ctx.strokeStyle = down ? "rgba(255,255,255,0.28)" : "rgba(180,195,215,0.10)";
+          ctx.beginPath(); ctx.moveTo(bx, top); ctx.lineTo(bx, top + sh); ctx.stroke();
+          if (down) {
+            ctx.fillStyle = d === 0 ? "#48d4ff" : "#ff6678";
+            ctx.beginPath(); ctx.arc(bx, top + 3.5, 2.0, 0, Math.PI * 2); ctx.fill();
+          }
         }
       }
+
+      // Compute smooth interpolated peak & RMS curves across pixel columns
+      const step = 1.5;
+      const xs = [], pkH = [], rmsH = [];
+      for (let x = 0; x <= w; x += step) {
+        const t = t0 + (x / w) * win;
+        if (t < 0 || t >= dk.dur) {
+          xs.push(x); pkH.push(0); rmsH.push(0);
+        } else {
+          const frac = t / dk.dur;
+          const p = Math.pow(sampleArr(dk.waveform, frac), 0.88);
+          const r = dk.wfRms.length ? Math.pow(sampleArr(dk.wfRms, frac), 0.92) : p * 0.55;
+          xs.push(x);
+          pkH.push(Math.max(0.8, p * amp));
+          rmsH.push(Math.max(0.4, Math.min(p * 0.82, r * 1.15) * amp));
+        }
+      }
+
+      // 1) Outer Peak DAW Envelope Polygon with vertical studio gradient
+      const gOuter = ctx.createLinearGradient(0, top, 0, top + sh);
+      gOuter.addColorStop(0.0, pal.outerTop);
+      gOuter.addColorStop(0.5, pal.outerMid);
+      gOuter.addColorStop(1.0, pal.outerTop);
+
+      ctx.beginPath();
+      for (let i = 0; i < xs.length; i++) {
+        if (i === 0) ctx.moveTo(xs[i], mid - pkH[i]);
+        else ctx.lineTo(xs[i], mid - pkH[i]);
+      }
+      for (let i = xs.length - 1; i >= 0; i--) ctx.lineTo(xs[i], mid + pkH[i]);
+      ctx.closePath();
+      ctx.fillStyle = gOuter;
+      ctx.fill();
+      ctx.strokeStyle = pal.edge;
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+
+      // 2) Inner Luminous RMS Core Polygon (signature Pro DAW depth!)
+      const gRms = ctx.createLinearGradient(0, mid - amp * 0.7, 0, mid + amp * 0.7);
+      gRms.addColorStop(0.0, pal.rmsTop);
+      gRms.addColorStop(0.5, pal.rmsMid);
+      gRms.addColorStop(1.0, pal.rmsTop);
+
+      ctx.beginPath();
+      for (let i = 0; i < xs.length; i++) {
+        if (i === 0) ctx.moveTo(xs[i], mid - rmsH[i]);
+        else ctx.lineTo(xs[i], mid - rmsH[i]);
+      }
+      for (let i = xs.length - 1; i >= 0; i--) ctx.lineTo(xs[i], mid + rmsH[i]);
+      ctx.closePath();
+      ctx.fillStyle = gRms;
+      ctx.globalAlpha = 0.72;
+      ctx.fill();
+      ctx.globalAlpha = 1.0;
     }
 
-    // Center white playhead + top triangle
-    ctx.fillStyle = "#f2f6ff";
-    ctx.fillRect(w / 2 - 0.75, 0, 1.5, h);
-    ctx.beginPath(); ctx.moveTo(w / 2 - 5, 0); ctx.lineTo(w / 2 + 5, 0); ctx.lineTo(w / 2, 7); ctx.fill();
+    // Crisp center playhead with subtle glow + top triangle
+    const cx = Math.round(w / 2) + 0.5;
+    ctx.save();
+    ctx.shadowColor = "rgba(255,255,255,0.65)";
+    ctx.shadowBlur = 6;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, h); ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.moveTo(cx - 5, 0); ctx.lineTo(cx + 5, 0); ctx.lineTo(cx, 7); ctx.fill();
+    ctx.restore();
   }
 
   function drawOverview(d) {
@@ -195,14 +272,50 @@
     }
     const ctx = cv.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#0a0c10"; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#090b0f"; ctx.fillRect(0, 0, w, h);
     if (!dk.dur || !dk.waveform.length) return;
-    const wf = dk.waveform, n = wf.length, mid = h / 2, px = (dk.pos / dk.dur) * w;
-    for (let x = 0; x < w; x++) {
-      const pk = wf[Math.min(n - 1, Math.floor((x / w) * n))];
-      const bh = Math.max(1, pk * h * 0.45);
-      ctx.fillStyle = x <= px ? (d === 0 ? "#105c82" : "#7e1824") : (d === 0 ? "#20b2ec" : "#e5384c");
-      ctx.fillRect(x, mid - bh, 1, bh * 2);
+
+    const mid = h / 2, amp = h * 0.45, px = (dk.pos / dk.dur) * w;
+    // Draw smooth DAW polygon for overview
+    const drawHalfPoly = (clipX0, clipX1, colOuter, colRms) => {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(clipX0, 0, clipX1 - clipX0, h); ctx.clip();
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 2) {
+        const p = Math.pow(sampleArr(dk.waveform, x / w), 0.85) * amp;
+        if (x === 0) ctx.moveTo(x, mid - Math.max(0.8, p));
+        else ctx.lineTo(x, mid - Math.max(0.8, p));
+      }
+      for (let x = w; x >= 0; x -= 2) {
+        const p = Math.pow(sampleArr(dk.waveform, x / w), 0.85) * amp;
+        ctx.lineTo(x, mid + Math.max(0.8, p));
+      }
+      ctx.closePath();
+      ctx.fillStyle = colOuter; ctx.fill();
+
+      if (dk.wfRms.length) {
+        ctx.beginPath();
+        for (let x = 0; x <= w; x += 2) {
+          const r = Math.pow(sampleArr(dk.wfRms, x / w), 0.9) * amp * 0.9;
+          if (x === 0) ctx.moveTo(x, mid - Math.max(0.4, r));
+          else ctx.lineTo(x, mid - Math.max(0.4, r));
+        }
+        for (let x = w; x >= 0; x -= 2) {
+          const r = Math.pow(sampleArr(dk.wfRms, x / w), 0.9) * amp * 0.9;
+          ctx.lineTo(x, mid + Math.max(0.4, r));
+        }
+        ctx.closePath();
+        ctx.fillStyle = colRms; ctx.globalAlpha = 0.65; ctx.fill(); ctx.globalAlpha = 1.0;
+      }
+      ctx.restore();
+    };
+
+    if (d === 0) {
+      drawHalfPoly(0, px, "#0e4d70", "#2a84b5");
+      drawHalfPoly(px, w, "#189cd8", "#8ee6ff");
+    } else {
+      drawHalfPoly(0, px, "#6c1622", "#a82d3e");
+      drawHalfPoly(px, w, "#dc2e42", "#ff9ea8");
     }
     ctx.fillStyle = "#fff"; ctx.fillRect(px - 1, 0, 2, h);
   }
@@ -519,7 +632,8 @@
       } else if (m.type === "deckLoaded") {
         const dk = state.decks[m.deck];
         dk.title = m.title; dk.path = m.path; dk.isVideo = m.isVideo;
-        dk.bpm = m.bpm; dk.firstBeat = m.firstBeat; dk.dur = m.duration; dk.waveform = m.waveform || [];
+        dk.bpm = m.bpm; dk.firstBeat = m.firstBeat; dk.dur = m.duration;
+        dk.waveform = m.waveform || []; dk.wfRms = m.wfRms || []; dk.wfHigh = m.wfHigh || [];
         document.getElementById(`title${m.deck}`).textContent = m.title;
         document.getElementById(`bpm${m.deck}`).textContent = m.bpm > 0 ? m.bpm.toFixed(2) : "--.--";
         document.getElementById(`jogBpm${m.deck}`).textContent = m.bpm > 0 ? m.bpm.toFixed(2) : "--.--";

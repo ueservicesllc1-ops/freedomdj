@@ -1,0 +1,58 @@
+// Freedom DJ - GPL-3.0-or-later
+// Phase 1 console DJ: two decks + crossfader. Commands read from stdin.
+#include <chrono>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <thread>
+
+#include "engine/engine.h"
+
+static int deckIndex(const std::string& s) { return (s == "a" || s == "A" || s == "1") ? 0 : 1; }
+
+int main() {
+    fdj::Engine eng;
+    if (!eng.start(256)) { std::cerr << "Audio start failed\n"; return 1; }
+    std::cout << "Freedom DJ CLI. Commands: load <a|b> <file>, play|pause|cue|setcue <a|b>,\n"
+                 "  seek <a|b> <sec>, pitch <a|b> <rate>, gain <a|b> <0-1>, xf <0-1>, master <0-1>,\n"
+                 "  status, wait <sec>, quit\n";
+    std::string line;
+    while (std::cout << "> " && std::getline(std::cin, line)) {
+        std::istringstream in(line);
+        std::string cmd, d;
+        in >> cmd;
+        if (cmd == "quit") break;
+        if (cmd == "wait") { double s = 0; in >> s; std::this_thread::sleep_for(std::chrono::duration<double>(s)); continue; }
+        if (cmd == "xf")     { float v; in >> v; eng.setCrossfader(v); continue; }
+        if (cmd == "master") { float v; in >> v; eng.setMasterGain(v); continue; }
+        if (cmd == "status") {
+            for (int i = 0; i < 2; ++i) {
+                auto& k = eng.deck(i);
+                std::cout << "Deck " << char('A' + i) << (k.isPlaying() ? " PLAY " : " STOP ")
+                          << std::fixed << std::setprecision(2) << k.positionSeconds() << "/" << k.durationSeconds()
+                          << "s rate " << k.rate() << " peak " << k.peakLevel() << "\n";
+            }
+            std::cout << "Master peak " << eng.masterPeak() << "\n";
+            continue;
+        }
+        in >> d;
+        if (d.empty()) { std::cout << "?\n"; continue; }
+        auto& deck = eng.deck(deckIndex(d));
+        if (cmd == "load") {
+            std::string path; std::getline(in >> std::ws, path);
+            auto t = fdj::loadTrack(path, fdj::Engine::kSampleRate);
+            if (!t) std::cout << "Cannot load: " << path << "\n";
+            else { std::cout << "Loaded " << std::fixed << std::setprecision(1) << t->seconds() << " s\n"; deck.load(std::move(t)); }
+        }
+        else if (cmd == "play")   deck.play();
+        else if (cmd == "pause")  deck.pause();
+        else if (cmd == "cue")    deck.cue();
+        else if (cmd == "setcue") deck.setCue();
+        else if (cmd == "seek")   { double v; in >> v; deck.seekSeconds(v); }
+        else if (cmd == "pitch")  { double v; in >> v; deck.setRate(v); }
+        else if (cmd == "gain")   { float v; in >> v; deck.setGain(v); }
+        else std::cout << "?\n";
+    }
+    eng.stop();
+    return 0;
+}

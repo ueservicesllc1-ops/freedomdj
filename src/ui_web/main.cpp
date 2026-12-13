@@ -1,0 +1,547 @@
+// Freedom DJ - GPL-3.0-or-later
+// Native Windows C++20 Pro Audio Host + Microsoft Edge WebView2 GPU UI & Video.
+#define NOMINMAX
+#include <windows.h>
+#include <commdlg.h>
+#include <shlobj.h>
+#include <mmsystem.h>
+
+#include <WebView2.h>
+#include <nlohmann/json.hpp>
+
+#include "analysis/analyzer.h"
+#include "engine/engine.h"
+#include "library/library.h"
+#include "ui_web/media_server.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+using json = nlohmann::json;
+
+namespace {
+
+std::string wideToUtf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), int(w.size()), nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return {};
+    std::string out(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), int(w.size()), out.data(), n, nullptr, nullptr);
+    return out;
+}
+
+std::wstring utf8ToWide(const std::string& s) {
+    if (s.empty()) return {};
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), nullptr, 0);
+    if (n <= 0) return {};
+    std::wstring out(n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), out.data(), n);
+    return out;
+}
+
+std::string pathToUtf8(const std::filesystem::path& p) {
+    return wideToUtf8(p.wstring());
+}
+
+std::filesystem::path utf8ToPath(const std::string& s) {
+    return std::filesystem::path(utf8ToWide(s));
+}
+
+bool isMediaExt(const std::filesystem::path& p) {
+    auto ext = p.extension().wstring();
+    for (auto& c : ext) c = towlower(c);
+    return ext == L".mp3" || ext == L".wav" || ext == L".flac" ||
+           ext == L".mp4" || ext == L".mov" || ext == L".m4v" ||
+           ext == L".wmv" || ext == L".m4a" || ext == L".aac" || ext == L".mkv" || ext == L".webm";
+}
+
+bool isVideoExt(const std::filesystem::path& p) {
+    auto ext = p.extension().wstring();
+    for (auto& c : ext) c = towlower(c);
+    return ext == L".mp4" || ext == L".mov" || ext == L".m4v" || ext == L".wmv" || ext == L".mkv" || ext == L".webm";
+}
+
+std::string knownFolderUtf8(REFKNOWNFOLDERID id) {
+    PWSTR p = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &p)) && p) {
+        std::wstring w(p);
+        CoTaskMemFree(p);
+        return wideToUtf8(w);
+    }
+    return "C:\\";
+}
+
+std::string openFileDialogUtf8(HWND owner) {
+    wchar_t file[MAX_PATH] = {};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = L"Audio & Video\0*.mp3;*.wav;*.flac;*.mp4;*.mov;*.m4v;*.m4a;*.aac;*.wmv;*.mkv;*.webm\0All Files\0*.*\0";
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (GetOpenFileNameW(&ofn)) return wideToUtf8(file);
+    return {};
+}
+
+// Minimal COM callback helper (no WRL/ATL dependency)
+template <typename Interface, typename Arg1, typename Arg2, typename Fn>
+class Callback2 : public Interface {
+public:
+    explicit Callback2(Fn fn) : fn_(std::move(fn)) {}
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++ref_; }
+    ULONG STDMETHODCALLTYPE Release() override { ULONG r = --ref_; if (r == 0) delete this; return r; }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (riid == IID_IUnknown || riid == __uuidof(Interface)) { *ppv = this; AddRef(); return S_OK; }
+        *ppv = nullptr; return E_NOINTERFACE;
+    }
+    HRESULT STDMETHODCALLTYPE Invoke(Arg1 a1, Arg2 a2) override { return fn_(a1, a2); }
+private:
+    std::atomic<ULONG> ref_{1};
+    Fn fn_;
+};
+
+template <typename Interface, typename Arg1, typename Arg2, typename Fn>
+Interface* makeCallback(Fn&& fn) {
+    return new Callback2<Interface, Arg1, Arg2, std::decay_t<Fn>>(std::forward<Fn>(fn));
+}
+
+struct PendingTrackLoad {
+    int deck = 0;
+    std::string path;
+    std::unique_ptr<fdj::Track> track;
+    fdj::Analysis analysis;
+};
+
+struct Host {
+    HWND hwnd = nullptr;
+    ICoreWebView2Controller* controller = nullptr;
+    ICoreWebView2* webview = nullptr;
+    fdj::Engine engine;
+    fdj::Library library;
+    fdj::MediaServer server;
+
+    std::vector<fdj::DeviceInfo> wasapiDevs;
+    std::vector<std::string> asioDevs;
+    std::string audioStatus = "WASAPI 48kHz";
+    bool audioOk = false;
+    bool stemsMode = false;
+
+    std::mutex loadMtx;
+    std::vector<PendingTrackLoad> readyLoads;
+    std::array<std::string, 2> deckPaths;
+    std::array<float, 2> vuSmooth{0.f, 0.f};
+    float masterVuSmooth = 0.f;
+
+    void postJson(const json& j) {
+        if (!webview) return;
+        std::wstring w = utf8ToWide(j.dump());
+        webview->PostWebMessageAsJson(w.c_str());
+    }
+
+    void startAudio(int devIdx, unsigned bufFrames, bool monoSplit) {
+        engine.stop();
+        int nW = int(wasapiDevs.size());
+        if (devIdx < nW) {
+            audioOk = engine.start(bufFrames, devIdx, monoSplit);
+            audioStatus = audioOk ? (engine.activeWasapiName() + " (WASAPI)") : "WASAPI error";
+        } else {
+            int ai = devIdx - nW;
+            if (ai >= 0 && ai < int(asioDevs.size())) {
+                audioOk = engine.startAsio(asioDevs[ai], bufFrames, monoSplit);
+                audioStatus = audioOk ? (engine.asioInfo().driver + " (ASIO)") : ("ASIO: " + engine.asioInfo().error);
+            }
+        }
+        postJson({{"type", "audioStatus"}, {"ok", audioOk}, {"text", audioStatus}});
+    }
+
+    void loadDeckAsync(int d, const std::string& utf8Path) {
+        if (d < 0 || d > 1 || utf8Path.empty()) return;
+        postJson({{"type", "deckLoading"}, {"deck", d}, {"name", pathToUtf8(utf8ToPath(utf8Path).stem())}});
+        std::thread([this, d, utf8Path]() {
+            PendingTrackLoad res;
+            res.deck = d;
+            res.path = utf8Path;
+            res.track = fdj::loadTrack(utf8Path, fdj::Engine::kSampleRate);
+            if (res.track) res.analysis = fdj::analyzeTrack(*res.track, 600);
+            std::lock_guard<std::mutex> lk(loadMtx);
+            readyLoads.push_back(std::move(res));
+        }).detach();
+    }
+
+    void pollLoads() {
+        std::vector<PendingTrackLoad> ready;
+        {
+            std::lock_guard<std::mutex> lk(loadMtx);
+            if (readyLoads.empty()) return;
+            ready.swap(readyLoads);
+        }
+        for (auto& r : ready) {
+            if (!r.track) {
+                postJson({{"type", "deckError"}, {"deck", r.deck}, {"msg", "Cannot decode file"}});
+                continue;
+            }
+            double dur = r.track->seconds();
+            engine.deck(r.deck).load(std::move(r.track));
+            if (r.analysis.bpm > 0) engine.deck(r.deck).setGrid(r.analysis.bpm, r.analysis.firstBeatSec);
+            deckPaths[r.deck] = r.path;
+
+            auto& m = library.upsert(r.path);
+            m.bpm = r.analysis.bpm;
+            m.firstBeatSec = r.analysis.firstBeatSec;
+            m.durationSec = dur;
+            if (!r.analysis.key.empty()) { m.key = r.analysis.key; m.camelot = r.analysis.camelot; }
+            library.recordPlayed(r.path);
+
+            std::vector<float> peaks;
+            peaks.reserve(r.analysis.waveform.size());
+            for (const auto& b : r.analysis.waveform)
+                peaks.push_back(std::round(std::max(std::fabs(b.min), std::fabs(b.max)) * 1000.f) / 1000.f);
+
+            auto p = utf8ToPath(r.path);
+            postJson({
+                {"type", "deckLoaded"},
+                {"deck", r.deck},
+                {"path", r.path},
+                {"title", pathToUtf8(p.stem())},
+                {"isVideo", isVideoExt(p)},
+                {"bpm", r.analysis.bpm},
+                {"firstBeat", r.analysis.firstBeatSec},
+                {"key", r.analysis.key},
+                {"camelot", r.analysis.camelot},
+                {"duration", dur},
+                {"waveform", peaks}
+            });
+        }
+    }
+
+    void sendDirListing(const std::string& utf8Dir) {
+        std::filesystem::path dir = utf8ToPath(utf8Dir);
+        std::error_code ec;
+        if (!std::filesystem::exists(dir, ec)) return;
+
+        json items = json::array();
+        std::vector<std::filesystem::directory_entry> dirs, files;
+        for (auto& e : std::filesystem::directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
+            if (e.is_directory(ec)) dirs.push_back(e);
+            else if (e.is_regular_file(ec) && isMediaExt(e.path())) files.push_back(e);
+        }
+        auto cmp = [](const auto& a, const auto& b) { return a.path().wstring() < b.path().wstring(); };
+        std::sort(dirs.begin(), dirs.end(), cmp);
+        std::sort(files.begin(), files.end(), cmp);
+
+        for (const auto& e : dirs) {
+            items.push_back({{"name", pathToUtf8(e.path().filename())}, {"path", pathToUtf8(e.path())}, {"isDir", true}});
+        }
+        for (const auto& e : files) {
+            std::string p8 = pathToUtf8(e.path());
+            const fdj::TrackMeta* m = library.find(p8);
+            items.push_back({
+                {"name", pathToUtf8(e.path().filename())},
+                {"title", pathToUtf8(e.path().stem())},
+                {"path", p8},
+                {"ext", pathToUtf8(e.path().extension())},
+                {"isDir", false},
+                {"isVideo", isVideoExt(e.path())},
+                {"bpm", m ? m->bpm : 0.0},
+                {"key", m ? m->camelot : ""},
+                {"duration", m ? m->durationSec : 0.0},
+                {"rating", m ? m->rating : 0},
+                {"plays", m ? m->playCount : 0}
+            });
+        }
+        postJson({
+            {"type", "dirListing"},
+            {"dir", pathToUtf8(dir)},
+            {"parent", dir.has_parent_path() ? pathToUtf8(dir.parent_path()) : ""},
+            {"items", items}
+        });
+    }
+
+    void sendInit() {
+        json drives = json::array();
+        DWORD mask = GetLogicalDrives();
+        for (int i = 0; i < 26; ++i) {
+            if (mask & (1u << i)) {
+                char d[4] = { char('A' + i), ':', '\\', 0 };
+                drives.push_back(std::string(d));
+            }
+        }
+        json audioDevs = json::array();
+        for (const auto& w : wasapiDevs) audioDevs.push_back(w.name + " (WASAPI)");
+        for (const auto& a : asioDevs)   audioDevs.push_back(a + " (ASIO)");
+
+        json pads = json::array();
+        for (int i = 0; i < fdj::Sampler::kPads; ++i) pads.push_back(engine.sampler().padName(i));
+
+        std::string musicDir = knownFolderUtf8(FOLDERID_Music);
+        std::string videosDir = knownFolderUtf8(FOLDERID_Videos);
+        std::string deskDir = knownFolderUtf8(FOLDERID_Desktop);
+
+        postJson({
+            {"type", "init"},
+            {"mediaBase", server.baseUrl()},
+            {"drives", drives},
+            {"folders", {{"music", musicDir}, {"videos", videosDir}, {"desktop", deskDir}, {"tests", "d:\\freedomdj\\tests\\data"}}},
+            {"audioDevices", audioDevs},
+            {"audioStatus", audioStatus},
+            {"audioOk", audioOk},
+            {"samplerPads", pads}
+        });
+        sendDirListing(videosDir);
+    }
+
+    void handleMessage(const std::string& raw) {
+        json msg;
+        try { msg = json::parse(raw); } catch (...) { return; }
+        std::string cmd = msg.value("cmd", "");
+        int d = std::clamp(msg.value("deck", 0), 0, 1);
+
+        if (cmd == "ready") sendInit();
+        else if (cmd == "listDir") sendDirListing(msg.value("dir", ""));
+        else if (cmd == "load") loadDeckAsync(d, msg.value("path", ""));
+        else if (cmd == "openDialog") {
+            auto p = openFileDialogUtf8(hwnd);
+            if (!p.empty()) loadDeckAsync(d, p);
+        }
+        else if (cmd == "togglePlay") engine.deck(d).togglePlay();
+        else if (cmd == "play")       engine.deck(d).play();
+        else if (cmd == "pause")      engine.deck(d).pause();
+        else if (cmd == "cue")        engine.deck(d).cue();
+        else if (cmd == "setCue")     engine.deck(d).setCue();
+        else if (cmd == "seek")       engine.deck(d).seekSeconds(msg.value("sec", 0.0));
+        else if (cmd == "sync") {
+            if (engine.sync(d)) postJson({{"type", "rateUpdate"}, {"deck", d}, {"rate", engine.deck(d).rate()}});
+        }
+        else if (cmd == "rate")       engine.deck(d).setRate(msg.value("val", 1.0));
+        else if (cmd == "keyLock")    engine.deck(d).setKeyLock(msg.value("on", false));
+        else if (cmd == "loop")       engine.deck(d).loopBeats(msg.value("beats", 4.0));
+        else if (cmd == "loopOff")    engine.deck(d).setLoopActive(false);
+        else if (cmd == "hotCue") {
+            int i = msg.value("idx", 0);
+            if (engine.deck(d).hasHotCue(i)) engine.deck(d).triggerHotCue(i);
+            else engine.deck(d).setHotCue(i);
+        }
+        else if (cmd == "clearHotCue") engine.deck(d).clearHotCue(msg.value("idx", 0));
+        else if (cmd == "slip")       engine.deck(d).setSlipMode(msg.value("on", false));
+        else if (cmd == "brake")      engine.deck(d).brake();
+        else if (cmd == "fader")      engine.strip(d).setFader(msg.value("val", 1.0f));
+        else if (cmd == "crossfader") engine.setCrossfader(msg.value("val", 0.5f));
+        else if (cmd == "xfCurve")    engine.setCrossfaderCurve(fdj::CrossfaderCurve(msg.value("val", 0)));
+        else if (cmd == "eq") {
+            int b = std::clamp(msg.value("band", 0), 0, 2);
+            engine.strip(d).setEqDb(fdj::ChannelStrip::Band(b), msg.value("val", 0.0f));
+        }
+        else if (cmd == "stemsMode") {
+            stemsMode = msg.value("on", false);
+            engine.strip(0).setStemsMode(stemsMode);
+            engine.strip(1).setStemsMode(stemsMode);
+        }
+        else if (cmd == "stem") {
+            int b = msg.value("band", 0);
+            float v = msg.value("val", 1.0f);
+            if (b == 0) engine.strip(d).setStemVocal(v);
+            else if (b == 1) engine.strip(d).setStemInstru(v);
+            else engine.strip(d).setStemBeat(v);
+        }
+        else if (cmd == "filter")     engine.strip(d).setFilter(msg.value("val", 0.0f));
+        else if (cmd == "flanger")    engine.fx(d).setFlanger(msg.value("val", 0.0f));
+        else if (cmd == "echo")       engine.fx(d).setEcho(msg.value("val", 0.0f));
+        else if (cmd == "cut")        engine.fx(d).setCut(msg.value("val", 0.0f));
+        else if (cmd == "pfl")        engine.strip(d).setCue(msg.value("on", false));
+        else if (cmd == "master")     engine.setMasterGain(msg.value("val", 0.85f));
+        else if (cmd == "hpVol")      engine.setHeadphoneGain(msg.value("val", 0.8f));
+        else if (cmd == "hpMix")      engine.setHeadphoneMix(msg.value("val", 0.5f));
+        else if (cmd == "sampler")    engine.sampler().trigger(msg.value("pad", 0));
+        else if (cmd == "samplerStop") engine.sampler().stopAll();
+        else if (cmd == "sandbox")    engine.setSandbox(msg.value("on", false));
+        else if (cmd == "record") {
+            if (msg.value("on", false)) engine.recorder().start(msg.value("path", "d:/freedomdj/recordings/session.wav"), fdj::Engine::kSampleRate);
+            else engine.recorder().stop();
+        }
+        else if (cmd == "applyAudio") {
+            startAudio(msg.value("dev", 0), msg.value("buf", 256u), msg.value("split", false));
+        }
+        else if (cmd == "setRating") {
+            std::string p = msg.value("path", "");
+            if (!p.empty()) { library.upsert(p).rating = msg.value("rating", 0); library.save(); }
+        }
+        else if (cmd == "minimize") ShowWindow(hwnd, SW_MINIMIZE);
+        else if (cmd == "maximize") ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+        else if (cmd == "close")    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    }
+
+    void pushTelemetry() {
+        pollLoads();
+        if (!webview) return;
+
+        for (int d = 0; d < 2; ++d) {
+            float pk = engine.strip(d).peak();
+            vuSmooth[d] = pk > vuSmooth[d] ? pk : vuSmooth[d] * 0.84f;
+        }
+        float mp = engine.masterPeak();
+        masterVuSmooth = mp > masterVuSmooth ? mp : masterVuSmooth * 0.84f;
+
+        json decksJ = json::array();
+        for (int d = 0; d < 2; ++d) {
+            auto& dk = engine.deck(d);
+            json hcs = json::array();
+            for (int i = 0; i < 4; ++i) hcs.push_back(dk.hasHotCue(i));
+            decksJ.push_back({
+                {"pos", dk.positionSeconds()},
+                {"dur", dk.durationSeconds()},
+                {"playing", dk.isPlaying()},
+                {"bpm", dk.bpm() * dk.rate()},
+                {"rate", dk.rate()},
+                {"vu", vuSmooth[d]},
+                {"phase", dk.beatPhase()},
+                {"loop", dk.loopActive()},
+                {"keyLock", dk.keyLock()},
+                {"slip", dk.slipMode()},
+                {"hotCues", hcs}
+            });
+        }
+        postJson({
+            {"type", "tick"},
+            {"decks", decksJ},
+            {"masterVu", masterVuSmooth},
+            {"limGr", engine.limiterReduction()},
+            {"sandbox", engine.isSandbox()},
+            {"sbxPos", engine.sandboxPositionSeconds()},
+            {"rec", engine.recorder().isRecording()},
+            {"recSec", engine.recorder().recordedSeconds()}
+        });
+    }
+};
+
+Host* g_host = nullptr;
+
+LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+    case WM_SIZE:
+        if (g_host && g_host->controller) {
+            RECT rc{};
+            GetClientRect(hwnd, &rc);
+            g_host->controller->put_Bounds(rc);
+        }
+        return 0;
+    case WM_TIMER:
+        if (wParam == 1 && g_host) g_host->pushTelemetry();
+        return 0;
+    case WM_DROPFILES: {
+        HDROP drop = reinterpret_cast<HDROP>(wParam);
+        POINT pt{}; DragQueryPoint(drop, &pt);
+        RECT rc{}; GetClientRect(hwnd, &rc);
+        int deck = (pt.x > (rc.right - rc.left) / 2) ? 1 : 0;
+        wchar_t wp[MAX_PATH] = {};
+        if (DragQueryFileW(drop, 0, wp, MAX_PATH) && g_host) {
+            g_host->loadDeckAsync(deck, wideToUtf8(wp));
+        }
+        DragFinish(drop);
+        return 0;
+    }
+    case WM_DESTROY:
+        KillTimer(hwnd, 1);
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+} // namespace
+
+int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    WNDCLASSEXW wc{ sizeof(wc), CS_HREDRAW | CS_VREDRAW, WndProc, 0, 0, hInst, nullptr,
+                    LoadCursor(nullptr, IDC_ARROW), CreateSolidBrush(RGB(18, 20, 24)), nullptr, L"FreedomDJWebClass", nullptr };
+    RegisterClassExW(&wc);
+
+    HWND hwnd = CreateWindowW(wc.lpszClassName, L"Freedom DJ Pro", WS_OVERLAPPEDWINDOW,
+                              60, 40, 1440, 860, nullptr, nullptr, hInst, nullptr);
+    DragAcceptFiles(hwnd, TRUE);
+    ShowWindow(hwnd, nCmdShow);
+    UpdateWindow(hwnd);
+
+    Host host;
+    g_host = &host;
+    host.hwnd = hwnd;
+    host.library.load("d:/freedomdj/freedomdj_library.tsv");
+    host.wasapiDevs = host.engine.listWasapiOutputs();
+    host.asioDevs = fdj::AsioDevice::listDrivers();
+
+    int defW = 0;
+    for (int i = 0; i < int(host.wasapiDevs.size()); ++i)
+        if (host.wasapiDevs[i].isDefault) { defW = i; break; }
+    host.startAudio(defW, 256, false);
+
+    host.server.start("d:/freedomdj/web");
+
+    // Initialize WebView2 (uses built-in Edge GPU compositor + D3D11VA hardware video!)
+    auto* envHandler = makeCallback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>(
+        [&host](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
+            if (FAILED(hr) || !env) return hr;
+            auto* ctrlHandler = makeCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
+                [&host](HRESULT hr2, ICoreWebView2Controller* ctrl) -> HRESULT {
+                    if (FAILED(hr2) || !ctrl) return hr2;
+                    host.controller = ctrl;
+                    host.controller->AddRef();
+                    host.controller->get_CoreWebView2(&host.webview);
+
+                    ICoreWebView2Settings* settings = nullptr;
+                    if (SUCCEEDED(host.webview->get_Settings(&settings)) && settings) {
+                        settings->put_IsStatusBarEnabled(FALSE);
+                        settings->put_AreDefaultContextMenusEnabled(FALSE);
+                        settings->Release();
+                    }
+
+                    RECT rc{};
+                    GetClientRect(host.hwnd, &rc);
+                    host.controller->put_Bounds(rc);
+
+                    EventRegistrationToken tok{};
+                    auto* msgHandler = makeCallback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
+                        [&host](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                            LPWSTR raw = nullptr;
+                            if (SUCCEEDED(args->get_WebMessageAsJson(&raw)) && raw) {
+                                host.handleMessage(wideToUtf8(raw));
+                                CoTaskMemFree(raw);
+                            }
+                            return S_OK;
+                        });
+                    host.webview->add_WebMessageReceived(msgHandler, &tok);
+
+                    std::wstring url = utf8ToWide(host.server.baseUrl() + "/index.html");
+                    host.webview->Navigate(url.c_str());
+                    SetTimer(host.hwnd, 1, 16, nullptr); // 60 FPS telemetry timer
+                    return S_OK;
+                });
+            return env->CreateCoreWebView2Controller(host.hwnd, ctrlHandler);
+        });
+
+    CreateCoreWebView2EnvironmentWithOptions(nullptr, L"d:\\freedomdj\\build\\wv2_cache", nullptr, envHandler);
+
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+
+    host.engine.stop();
+    host.library.save();
+    host.server.stop();
+    if (host.webview) host.webview->Release();
+    if (host.controller) host.controller->Release();
+    g_host = nullptr;
+    CoUninitialize();
+    return 0;
+}

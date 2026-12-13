@@ -1,2 +1,2 @@
 @echo off
-start "" "%~dp0build\src\ui\Release\freedomdj.exe"
+start "" "%~dp0build\src\ui_web\Release\freedomdj_pro.exe"

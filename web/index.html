@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Freedom DJ Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <!-- TOP BAR -->
+  <header id="topbar">
+    <div class="tb-left">
+      <div class="brand"><strong>FREEDOM</strong><span>DJ</span></div>
+      <div class="tb-group">
+        <span class="tb-lbl">LAYOUT:</span>
+        <select id="layoutSel" class="dark-sel">
+          <option value="pro">PRO DECK</option>
+          <option value="starter">STARTER</option>
+          <option value="essentials">ESSENTIALS</option>
+          <option value="perf">PERFORMANCE</option>
+        </select>
+      </div>
+      <span class="tb-meta" id="audioBadge">AUDIO: 48.0kHz</span>
+      <button class="tb-pill" id="btnSandbox">SANDBOX</button>
+      <button class="tb-pill" id="btnRec">REC</button>
+    </div>
+
+    <div class="tb-center">
+      <div class="beat-keeper">
+        <div class="bk-row" id="bk0"><i class="bk-dot"></i><i class="bk-dot"></i><i class="bk-dot"></i><i class="bk-dot"></i></div>
+        <div class="bk-row" id="bk1"><i class="bk-dot"></i><i class="bk-dot"></i><i class="bk-dot"></i><i class="bk-dot"></i></div>
+      </div>
+    </div>
+
+    <div class="tb-right">
+      <button class="icon-btn" id="btnSettings" title="Settings">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19.14 12.94a7.49 7.49 0 0 0 .05-.94 7.49 7.49 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.14 7.14 0 0 0-1.62-.94l-.36-2.54a.49.49 0 0 0-.49-.42h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.58.24-1.12.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.49 7.49 0 0 0-.05.94c0 .32.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.61.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.58-.24 1.12-.56 1.62-.94l2.39.96c.22.09.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 15.6 12 3.6 3.6 0 0 1 12 15.6z"/></svg>
+      </button>
+      <div class="tb-vol">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="#9aa3b2"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
+        <input type="range" id="masterVol" min="0" max="1.25" step="0.01" value="0.85">
+      </div>
+      <span class="tb-clock" id="sysClock">00:00:00</span>
+    </div>
+  </header>
+
+  <!-- DUAL RHYTHM WAVE -->
+  <section id="rhythm-wrap">
+    <canvas id="rhythmCanvas"></canvas>
+  </section>
+
+  <!-- MAIN DECKS + UNIFIED CENTER MIXER -->
+  <main id="decks-row">
+    <!-- DECK A -->
+    <section class="deck-panel deck-a" data-deck="0" id="deckPanel0">
+      <div class="deck-lcd">
+        <div class="deck-badge badge-a">A</div>
+        <div class="lcd-main">
+          <div class="lcd-top">
+            <span class="lcd-title" id="title0">Drag a song or MP4 video here to load</span>
+            <div class="lcd-stats">
+              <div class="stat-line"><span class="st-lbl">BPM</span><span class="st-bpm cyan" id="bpm0">--.--</span></div>
+              <div class="stat-line"><span class="st-lbl">REMAIN</span><span class="st-rem" id="rem0">0:00.0</span></div>
+            </div>
+          </div>
+          <canvas class="ov-canvas" id="ov0"></canvas>
+        </div>
+      </div>
+
+      <div class="deck-body">
+        <!-- Outer Controls: Pads, FX/Filter, Loop -->
+        <div class="deck-controls">
+          <div class="ctrl-section">
+            <div class="sec-title">PADS</div>
+            <div class="pad-tabs" data-deck="0">
+              <button class="ptab active" data-mode="0">HOTCUE</button>
+              <button class="ptab" data-mode="1">ROLLS</button>
+              <button class="ptab" data-mode="2">LOOPS</button>
+              <button class="ptab" data-mode="3">SAMPLER</button>
+            </div>
+            <div class="pad-grid" id="pads0">
+              <button class="hw-pad" data-deck="0" data-pad="0"><i class="led"></i><span>Pad 1</span></button>
+              <button class="hw-pad" data-deck="0" data-pad="1"><i class="led"></i><span>Pad 2</span></button>
+              <button class="hw-pad" data-deck="0" data-pad="2"><i class="led"></i><span>Pad 3</span></button>
+              <button class="hw-pad" data-deck="0" data-pad="3"><i class="led"></i><span>Pad 4</span></button>
+            </div>
+          </div>
+
+          <div class="ctrl-section">
+            <div class="sec-title">FX / FILTER</div>
+            <div class="fx-row">
+              <div class="knob-wrap"><div class="knob" data-cmd="filter" data-deck="0" data-min="-1" data-max="1" data-val="0" data-def="0" data-bipolar="1"></div><span>FILTER</span></div>
+              <div class="knob-wrap"><div class="knob" data-cmd="flanger" data-deck="0" data-min="0" data-max="1" data-val="0" data-def="0"></div><span>FLANGER</span></div>
+              <div class="knob-wrap"><div class="knob" data-cmd="cut" data-deck="0" data-min="0" data-max="1" data-val="0" data-def="0"></div><span>CUT</span></div>
+            </div>
+          </div>
+
+          <div class="ctrl-section">
+            <div class="sec-title">LOOP</div>
+            <div class="loop-row">
+              <button class="hw-btn sm" data-act="loopHalf" data-deck="0">&lsaquo;</button>
+              <button class="hw-btn loop-val" id="loopVal0" data-act="loopToggle" data-deck="0">4</button>
+              <button class="hw-btn sm" data-act="loopDbl" data-deck="0">&rsaquo;</button>
+              <button class="hw-btn sm" id="slipBtn0" data-act="slip" data-deck="0">SLIP</button>
+              <button class="hw-btn sm" data-act="brake" data-deck="0">BRK</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Jog Wheel + Transport -->
+        <div class="deck-platter-col">
+          <div class="jog-shell" id="jog0" data-deck="0">
+            <div class="jog-bevel">
+              <div class="jog-vinyl" id="vinyl0">
+                <div class="jog-marker"></div>
+                <div class="jog-center cyan-ring">
+                  <video id="jogVid0" class="jog-video" muted playsinline preload="auto"></video>
+                  <div class="jog-label" id="jogLbl0">
+                    <div class="jl-brand">FREEDOM DJ</div>
+                    <div class="jl-bpm" id="jogBpm0">--.--</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <svg class="tonearm" viewBox="0 0 60 150"><circle cx="34" cy="22" r="14" fill="#3a3e46" stroke="#7d8492" stroke-width="2"/><circle cx="34" cy="22" r="5" fill="#aeb5c2"/><path d="M34 22 L28 118 L18 136" stroke="#b9c0cc" stroke-width="4" fill="none" stroke-linecap="round"/><rect x="12" y="130" width="12" height="16" rx="2" fill="#23262b" stroke="#8a92a0" transform="rotate(24 18 138)"/></svg>
+          </div>
+          <div class="transport-row">
+            <button class="hw-btn tr-btn" data-act="cue" data-deck="0">CUE</button>
+            <button class="hw-btn tr-btn play-btn" id="playBtn0" data-act="togglePlay" data-deck="0">&#9654;&#10074;&#10074;</button>
+            <button class="hw-btn tr-btn" data-act="sync" data-deck="0">SYNC</button>
+          </div>
+        </div>
+
+        <!-- Inner Pitch Fader -->
+        <div class="deck-pitch-col">
+          <button class="hw-btn match-btn" id="klBtn0" data-act="keyLock" data-deck="0">Match</button>
+          <div class="vfader-track pitch-fader" data-cmd="rate" data-deck="0" data-val="0.5">
+            <div class="vfader-slot"></div>
+            <div class="vfader-cap" id="pitchCap0"></div>
+          </div>
+          <span class="pitch-lbl" id="pitchLbl0">PITCH</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- UNIFIED CENTER MIXER -->
+    <section id="center-mixer">
+      <div class="mix-tabs">
+        <button class="mtab active" data-mtab="audio">AUDIO</button>
+        <button class="mtab" data-mtab="video">VIDEO</button>
+      </div>
+
+      <!-- Top Row: DECK 1 VU | Live 16:9 GPU Video Preview | DECK 2 VU -->
+      <div class="mix-top">
+        <div class="side-vu">
+          <span class="vu-tag">DECK 1</span>
+          <div class="vu-pair"><div class="vu-bar" id="vuA0"></div><div class="vu-bar" id="vuA1"></div></div>
+        </div>
+        <div class="vid-stage" id="vidStage" title="Click for Fullscreen / Video Out">
+          <video id="mixVid0" class="mix-video" muted playsinline preload="auto"></video>
+          <video id="mixVid1" class="mix-video" muted playsinline preload="auto"></video>
+          <canvas id="visCanvas" class="mix-video"></canvas>
+          <div class="vid-hint" id="vidHint">VIDEO MIXER</div>
+        </div>
+        <div class="side-vu">
+          <span class="vu-tag">DECK 2</span>
+          <div class="vu-pair"><div class="vu-bar" id="vuB0"></div><div class="vu-bar" id="vuB1"></div></div>
+        </div>
+      </div>
+
+      <!-- Transition + Stems/EQ Toggle -->
+      <div class="mix-trans-row">
+        <span class="tr-lbl">TRANSITION:</span>
+        <select id="transSel" class="dark-sel sm-sel">
+          <option value="fade">FADE</option>
+          <option value="cut">CUT</option>
+          <option value="wipe">WIPE</option>
+          <option value="slide">SLIDE</option>
+          <option value="doors">DOORS</option>
+          <option value="zoom">ZOOM</option>
+          <option value="satellite">SATELLITE</option>
+        </select>
+        <button class="hw-btn stem-toggle" id="btnStems">EQ</button>
+      </div>
+
+      <!-- Middle Row: Left EQ/Stems Knobs | Dual Channel Faders + Master VU | Right EQ/Stems Knobs -->
+      <div class="mix-mid">
+        <div class="eq-col" id="eqCol0">
+          <div class="knob-wrap sm"><div class="knob sm" data-cmd="eq" data-deck="0" data-band="2" data-min="-24" data-max="6" data-val="0" data-def="0" data-bipolar="1"></div><span class="eq-lbl">HI</span></div>
+          <div class="knob-wrap sm"><div class="knob sm" data-cmd="eq" data-deck="0" data-band="1" data-min="-24" data-max="6" data-val="0" data-def="0" data-bipolar="1"></div><span class="eq-lbl">MID</span></div>
+          <div class="knob-wrap sm"><div class="knob sm" data-cmd="eq" data-deck="0" data-band="0" data-min="-24" data-max="6" data-val="0" data-def="0" data-bipolar="1"></div><span class="eq-lbl">LOW</span></div>
+        </div>
+
+        <div class="faders-center">
+          <div class="vfader-track ch-fader" data-cmd="fader" data-deck="0" data-val="1">
+            <div class="vfader-slot cyan-slot"></div>
+            <div class="vfader-cap" id="fadCap0"></div>
+          </div>
+          <div class="vu-pair master-vu"><div class="vu-bar" id="vuM0"></div><div class="vu-bar" id="vuM1"></div></div>
+          <div class="vfader-track ch-fader" data-cmd="fader" data-deck="1" data-val="1">
+            <div class="vfader-slot red-slot"></div>
+            <div class="vfader-cap" id="fadCap1"></div>
+          </div>
+        </div>
+
+        <div class="eq-col" id="eqCol1">
+          <div class="knob-wrap sm"><div class="knob sm" data-cmd="eq" data-deck="1" data-band="2" data-min="-24" data-max="6" data-val="0" data-def="0" data-bipolar="1"></div><span class="eq-lbl">HI</span></div>
+          <div class="knob-wrap sm"><div class="knob sm" data-cmd="eq" data-deck="1" data-band="1" data-min="-24" data-max="6" data-val="0" data-def="0" data-bipolar="1"></div><span class="eq-lbl">MID</span></div>
+          <div class="knob-wrap sm"><div class="knob sm" data-cmd="eq" data-deck="1" data-band="0" data-min="-24" data-max="6" data-val="0" data-def="0" data-bipolar="1"></div><span class="eq-lbl">LOW</span></div>
+        </div>
+      </div>
+
+      <!-- Bottom Row: PFL A | Crossfader | PFL B -->
+      <div class="mix-bottom">
+        <button class="hw-btn pfl-btn" id="pfl0" data-act="pfl" data-deck="0" title="Headphones Deck A">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 3a9 9 0 0 0-9 9v7a2 2 0 0 0 2 2h2v-8H5v-1a7 7 0 0 1 14 0v1h-2v8h2a2 2 0 0 0 2-2v-7a9 9 0 0 0-9-9z"/></svg>
+        </button>
+        <div class="xfader-track" id="xfTrack">
+          <div class="xf-slot"><div class="xf-fill-a" id="xfFillA"></div><div class="xf-fill-b" id="xfFillB"></div></div>
+          <div class="xf-cap" id="xfCap"></div>
+        </div>
+        <button class="hw-btn pfl-btn" id="pfl1" data-act="pfl" data-deck="1" title="Headphones Deck B">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 3a9 9 0 0 0-9 9v7a2 2 0 0 0 2 2h2v-8H5v-1a7 7 0 0 1 14 0v1h-2v8h2a2 2 0 0 0 2-2v-7a9 9 0 0 0-9-9z"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- DECK B (Mirrored) -->
+    <section class="deck-panel deck-b" data-deck="1" id="deckPanel1">
+      <div class="deck-lcd">
+        <div class="lcd-main">
+          <div class="lcd-top">
+            <div class="lcd-stats left-stats">
+              <div class="stat-line"><span class="st-bpm red" id="bpm1">--.--</span><span class="st-lbl">BPM</span></div>
+              <div class="stat-line"><span class="st-rem" id="rem1">0:00.0</span><span class="st-lbl">REMAIN</span></div>
+            </div>
+            <span class="lcd-title right-title" id="title1">Drag a song or MP4 video here to load</span>
+          </div>
+          <canvas class="ov-canvas" id="ov1"></canvas>
+        </div>
+        <div class="deck-badge badge-b">B</div>
+      </div>
+
+      <div class="deck-body mirrored">
+        <!-- Inner Pitch Fader -->
+        <div class="deck-pitch-col">
+          <button class="hw-btn match-btn" id="klBtn1" data-act="keyLock" data-deck="1">Match</button>
+          <div class="vfader-track pitch-fader" data-cmd="rate" data-deck="1" data-val="0.5">
+            <div class="vfader-slot"></div>
+            <div class="vfader-cap" id="pitchCap1"></div>
+          </div>
+          <span class="pitch-lbl" id="pitchLbl1">PITCH</span>
+        </div>
+
+        <!-- Jog Wheel + Transport -->
+        <div class="deck-platter-col">
+          <div class="jog-shell" id="jog1" data-deck="1">
+            <div class="jog-bevel">
+              <div class="jog-vinyl" id="vinyl1">
+                <div class="jog-marker"></div>
+                <div class="jog-center red-ring">
+                  <video id="jogVid1" class="jog-video" muted playsinline preload="auto"></video>
+                  <div class="jog-label" id="jogLbl1">
+                    <div class="jl-brand">FREEDOM DJ</div>
+                    <div class="jl-bpm" id="jogBpm1">--.--</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <svg class="tonearm" viewBox="0 0 60 150"><circle cx="34" cy="22" r="14" fill="#3a3e46" stroke="#7d8492" stroke-width="2"/><circle cx="34" cy="22" r="5" fill="#aeb5c2"/><path d="M34 22 L28 118 L18 136" stroke="#b9c0cc" stroke-width="4" fill="none" stroke-linecap="round"/><rect x="12" y="130" width="12" height="16" rx="2" fill="#23262b" stroke="#8a92a0" transform="rotate(24 18 138)"/></svg>
+          </div>
+          <div class="transport-row">
+            <button class="hw-btn tr-btn" data-act="cue" data-deck="1">CUE</button>
+            <button class="hw-btn tr-btn play-btn" id="playBtn1" data-act="togglePlay" data-deck="1">&#9654;&#10074;&#10074;</button>
+            <button class="hw-btn tr-btn" data-act="sync" data-deck="1">SYNC</button>
+          </div>
+        </div>
+
+        <!-- Outer Controls -->
+        <div class="deck-controls">
+          <div class="ctrl-section">
+            <div class="sec-title">PADS</div>
+            <div class="pad-tabs" data-deck="1">
+              <button class="ptab active" data-mode="0">HOTCUE</button>
+              <button class="ptab" data-mode="1">ROLLS</button>
+              <button class="ptab" data-mode="2">LOOPS</button>
+              <button class="ptab" data-mode="3">SAMPLER</button>
+            </div>
+            <div class="pad-grid" id="pads1">
+              <button class="hw-pad" data-deck="1" data-pad="0"><i class="led red-led"></i><span>Pad 1</span></button>
+              <button class="hw-pad" data-deck="1" data-pad="1"><i class="led amber-led"></i><span>Pad 2</span></button>
+              <button class="hw-pad" data-deck="1" data-pad="2"><i class="led green-led"></i><span>Pad 3</span></button>
+              <button class="hw-pad" data-deck="1" data-pad="3"><i class="led red-led"></i><span>Pad 4</span></button>
+            </div>
+          </div>
+
+          <div class="ctrl-section">
+            <div class="sec-title">FX / FILTER</div>
+            <div class="fx-row">
+              <div class="knob-wrap"><div class="knob" data-cmd="filter" data-deck="1" data-min="-1" data-max="1" data-val="0" data-def="0" data-bipolar="1"></div><span>FILTER</span></div>
+              <div class="knob-wrap"><div class="knob" data-cmd="flanger" data-deck="1" data-min="0" data-max="1" data-val="0" data-def="0"></div><span>FLANGER</span></div>
+              <div class="knob-wrap"><div class="knob" data-cmd="cut" data-deck="1" data-min="0" data-max="1" data-val="0" data-def="0"></div><span>CUT</span></div>
+            </div>
+          </div>
+
+          <div class="ctrl-section">
+            <div class="sec-title">LOOP</div>
+            <div class="loop-row">
+              <button class="hw-btn sm" data-act="loopHalf" data-deck="1">&lsaquo;</button>
+              <button class="hw-btn loop-val" id="loopVal1" data-act="loopToggle" data-deck="1">4</button>
+              <button class="hw-btn sm" data-act="loopDbl" data-deck="1">&rsaquo;</button>
+              <button class="hw-btn sm" id="slipBtn1" data-act="slip" data-deck="1">SLIP</button>
+              <button class="hw-btn sm" data-act="brake" data-deck="1">BRK</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- BOTTOM 4-PANE BROWSER -->
+  <section id="browser-row">
+    <!-- Pane 1: Folders Tree -->
+    <aside id="folder-pane">
+      <div class="pane-hdr">LOCAL LIBRARY</div>
+      <div id="folderTree"></div>
+    </aside>
+
+    <!-- Pane 2: File List -->
+    <section id="file-pane">
+      <div class="file-toolbar">
+        <button class="hw-btn sm" id="btnUp">&uarr; Up</button>
+        <input type="text" id="searchBox" placeholder="Search tracks or videos...">
+        <span class="file-cnt" id="fileCnt">0 files</span>
+        <button class="hw-btn sm" id="btnOpenA">Open A...</button>
+        <button class="hw-btn sm" id="btnOpenB">Open B...</button>
+      </div>
+      <div class="table-wrap">
+        <table id="fileTable">
+          <thead><tr><th>Title</th><th width="62">Length</th><th width="54">BPM</th><th width="42">Key</th><th width="72">Load</th></tr></thead>
+          <tbody id="fileBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Pane 3: SideView -->
+    <aside id="sideview-pane">
+      <div class="pane-hdr">SIDEVIEW</div>
+      <div id="sideviewBody">
+        <div class="sv-empty">
+          <svg viewBox="0 0 24 24" width="38" height="38" fill="#464d59"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+          <div>DRAG SONGS HERE OR USE THE TABS BELOW</div>
+        </div>
+      </div>
+      <div class="sv-tabs">
+        <button class="svt active" data-sv="sidelist">Sidelist</button>
+        <button class="svt" data-sv="sampler">Sampler</button>
+        <button class="svt" data-sv="automix">Automix</button>
+      </div>
+    </aside>
+
+    <!-- Pane 4: File Info -->
+    <aside id="info-pane">
+      <div class="pane-hdr">TRACK INFO</div>
+      <div id="infoBody">
+        <div class="info-title" id="infoTitle">Select a track</div>
+        <div class="info-meta" id="infoMeta">Drag any audio or MP4 file onto Deck A or Deck B</div>
+        <div class="info-stars" id="infoStars"></div>
+        <div class="info-actions" id="infoActions" style="display:none">
+          <button class="hw-btn cyan-btn" id="infoLoadA">LOAD DECK A</button>
+          <button class="hw-btn red-btn" id="infoLoadB">LOAD DECK B</button>
+        </div>
+      </div>
+    </aside>
+  </section>
+</div>
+
+<!-- SETTINGS MODAL -->
+<div id="settingsModal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-hdr"><span>FREEDOM DJ — AUDIO &amp; SETTINGS</span><button id="closeSettings">&times;</button></div>
+    <div class="modal-body">
+      <label>Audio Output Driver (WASAPI / ASIO):</label>
+      <select id="audioDevSel" class="dark-sel full"></select>
+      <div class="modal-row">
+        <div><label>Buffer Size (frames):</label>
+          <select id="bufSel" class="dark-sel full"><option value="64">64 (1.3ms)</option><option value="128">128 (2.7ms)</option><option value="256" selected>256 (5.3ms)</option><option value="512">512 (10.7ms)</option></select>
+        </div>
+        <div><label>Crossfader Curve:</label>
+          <select id="curveSel" class="dark-sel full"><option value="0">Constant Power</option><option value="1">Linear</option><option value="2">Cut</option></select>
+        </div>
+      </div>
+      <label class="chk"><input type="checkbox" id="splitChk"> Stereo-to-Mono Splitter (L = Master, R = Headphones — ideal for 2-out USB interfaces)</label>
+      <div class="modal-status" id="modalAudioStatus"></div>
+      <div class="modal-actions">
+        <button class="hw-btn cyan-btn" id="btnApplyAudio">APPLY AUDIO</button>
+        <button class="hw-btn" id="btnCloseSettings2">CLOSE</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

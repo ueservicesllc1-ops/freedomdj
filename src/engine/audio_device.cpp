@@ -19,9 +19,15 @@ static void dataCallback(ma_device* dev, void* out, const void*, ma_uint32 frame
     if (impl->cb) impl->cb(static_cast<float*>(out), frames, dev->playback.channels);
 }
 
-AudioDevice::AudioDevice() : impl_(std::make_unique<Impl>()) {
-    ma_backend backends[] = { ma_backend_wasapi };
-    impl_->contextOk = ma_context_init(backends, 1, nullptr, &impl_->context) == MA_SUCCESS;
+AudioDevice::AudioDevice() : impl_(std::make_unique<Impl>()) {}
+
+// Lazy: miniaudio initialises COM as MTA, which would break STA-based ASIO drivers if done at startup.
+static bool ensureContext(AudioDevice::Impl& i) {
+    if (!i.contextOk) {
+        ma_backend backends[] = { ma_backend_wasapi };
+        i.contextOk = ma_context_init(backends, 1, nullptr, &i.context) == MA_SUCCESS;
+    }
+    return i.contextOk;
 }
 
 AudioDevice::~AudioDevice() {
@@ -31,7 +37,7 @@ AudioDevice::~AudioDevice() {
 
 std::vector<DeviceInfo> AudioDevice::listOutputs() {
     std::vector<DeviceInfo> result;
-    if (!impl_->contextOk) return result;
+    if (!ensureContext(*impl_)) return result;
     ma_device_info* infos = nullptr;
     ma_uint32 count = 0;
     if (ma_context_get_devices(&impl_->context, &infos, &count, nullptr, nullptr) != MA_SUCCESS)
@@ -43,7 +49,7 @@ std::vector<DeviceInfo> AudioDevice::listOutputs() {
 
 bool AudioDevice::start(unsigned sampleRate, unsigned bufferFrames, RenderCallback cb) {
     stop();
-    if (!impl_->contextOk) return false;
+    if (!ensureContext(*impl_)) return false;
     impl_->cb = std::move(cb);
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
     cfg.playback.format = ma_format_f32;

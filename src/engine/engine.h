@@ -7,6 +7,7 @@
 #include "dsp/channel_strip.h"
 #include "dsp/limiter.h"
 #include "engine/audio_device.h"
+#include "engine/asio_device.h"
 #include "engine/deck.h"
 
 namespace fdj {
@@ -21,8 +22,11 @@ public:
 
     Engine();
 
-    bool start(unsigned bufferFrames = 256);
-    void stop() { device_.stop(); }
+    bool start(unsigned bufferFrames = 256);   // WASAPI (shared/default)
+    // ASIO: master on outputs 1-2, headphone cue on outputs 3-4 when available. bufferFrames 0 = driver preferred.
+    bool startAsio(const std::string& driver, unsigned bufferFrames = 0);
+    const AsioInfo& asioInfo() const { return asio_.info(); }
+    void stop() { device_.stop(); asio_.stop(); }
 
     Deck& deck(int i) { return decks_[i]; }
     ChannelStrip& strip(int i) { return strips_[i]; }
@@ -48,6 +52,7 @@ private:
     void crossfaderGains(float& a, float& b) const;
 
     AudioDevice device_;
+    AsioDevice asio_;
     std::array<Deck, kDecks> decks_;
     std::array<ChannelStrip, kDecks> strips_;
     Limiter limiter_;

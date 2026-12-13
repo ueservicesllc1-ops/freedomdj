@@ -11,9 +11,23 @@
 
 static int deckIndex(const std::string& s) { return (s == "a" || s == "A" || s == "1") ? 0 : 1; }
 
-int main() {
+int main(int argc, char** argv) {
     fdj::Engine eng;
-    if (!eng.start(256)) { std::cerr << "Audio start failed\n"; return 1; }
+    std::string mode = argc > 1 ? argv[1] : "";
+    if (mode == "--list-asio") {
+        auto d = fdj::AsioDevice::listDrivers();
+        std::cout << "ASIO drivers (" << d.size() << "):\n";
+        for (auto& n : d) std::cout << "  " << n << "\n";
+        return 0;
+    }
+    if (mode == "--asio" && argc > 2) {
+        unsigned buf = argc > 3 ? unsigned(std::atoi(argv[3])) : 0;
+        if (!eng.startAsio(argv[2], buf)) { std::cerr << "ASIO start failed: " << eng.asioInfo().error << "\n"; return 1; }
+        auto& i = eng.asioInfo();
+        std::cout << "ASIO " << i.driver << ": " << i.sampleRate << " Hz, buffer " << i.bufferFrames << " frames ("
+                  << 1000.0 * i.bufferFrames / i.sampleRate << " ms), outputs " << i.outputChannels
+                  << ", reported output latency " << i.outputLatencyMs << " ms\n";
+    } else if (!eng.start(256)) { std::cerr << "Audio start failed\n"; return 1; }
     std::cout << "Freedom DJ CLI. Commands: load <a|b> <file>, play|pause|cue|setcue <a|b>,\n"
                  "  seek <a|b> <sec>, pitch <a|b> <rate>, gain <a|b> <0-1>, xf <0-1>, master <0-1>,\n"
                  "  analyze <a|b>, keylock <a|b> on|off, keyshift <a|b> <semitones>,\n  loop <a|b> <beats|0>, hotset|hot <a|b> <0-7>, sync <a|b>, status, wait <sec>, quit\n";

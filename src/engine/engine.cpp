@@ -24,6 +24,12 @@ bool Engine::start(unsigned bufferFrames) {
         });
 }
 
+bool Engine::startAsio(const std::string& driver, unsigned bufferFrames) {
+    device_.stop();
+    return asio_.start(driver, kSampleRate, bufferFrames,
+        [this](float* master, float* phones, unsigned frames) { renderBuses(master, phones, frames); });
+}
+
 bool Engine::sync(int d) {
     Deck& me = decks_[d];
     Deck& other = decks_[1 - d];

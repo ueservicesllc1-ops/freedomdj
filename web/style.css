@@ -138,8 +138,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 .vfader-cap { position: absolute; left: 2px; right: 2px; height: 18px; top: 50%; margin-top: -9px; background: linear-gradient(180deg, #68707e, #3f4550 50%, #555c69); border: 1px solid #8a93a4; border-radius: 2px; box-shadow: 0 2px 4px rgba(0,0,0,0.7); }
 .vfader-cap::after { content: ""; position: absolute; left: 3px; right: 3px; top: 50%; height: 2px; margin-top: -1px; background: #f0f4fa; }
 
-/* UNIFIED CENTER MIXER */
-#center-mixer { width: 316px; background: linear-gradient(180deg, #272b31, #1e2126); border-right: 1px solid #121418; padding: 6px 8px; display: flex; flex-direction: column; justify-content: space-between; flex-shrink: 0; }
+/* UNIFIED CENTER MIXER (wider for clear VIDEO / LETRA / MIX controls!) */
+#center-mixer { width: 372px; background: linear-gradient(180deg, #272b31, #1e2126); border-right: 1px solid #121418; padding: 6px 10px; display: flex; flex-direction: column; justify-content: space-between; flex-shrink: 0; }
+.mix-src-row { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr 0.85fr; gap: 4px; }
+.src-btn { padding: 4px 2px; font-size: 10px; letter-spacing: 0.4px; text-align: center; }
 .mix-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
 .mtab { background: #1c1f24; color: #8c95a5; border: 1px solid #353b45; padding: 4px; font-size: 10px; font-weight: 700; cursor: pointer; }
 .mtab.active { background: #3b414d; color: #fff; }
@@ -163,7 +165,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 .sm-sel { flex: 1; }
 .stem-toggle { padding: 3px 8px; font-size: 10px; }
 
-.mix-mid { display: flex; align-items: stretch; justify-content: space-between; height: 138px; gap: 6px; }
+.mix-mid { display: flex; align-items: stretch; justify-content: space-between; height: 120px; gap: 8px; }
 .eq-col { width: 46px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; }
 .faders-center { flex: 1; display: flex; align-items: stretch; justify-content: center; gap: 12px; padding: 4px 0; }
 .ch-fader { width: 26px; margin: 0; }

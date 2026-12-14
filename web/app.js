@@ -560,18 +560,13 @@
 
   function pushLyricsState() {
     post({ cmd: "lyricsState", state: lyricsState });
-    const srcBtn = document.getElementById("btnSrcMode");
-    srcBtn.textContent = lyricsState.mode === "dj" ? "TV:DJ" : (lyricsState.mode === "lyrics" ? "TV:LETRA" : "TV:MIX");
-    srcBtn.classList.toggle("active-cyan", lyricsState.mode === "dj");
-    srcBtn.classList.toggle("active-amber", lyricsState.mode !== "dj");
-    document.querySelectorAll("[data-lmode]").forEach((b) => b.classList.toggle("active-cyan", b.dataset.lmode === lyricsState.mode));
+    document.querySelectorAll("[data-lmode]").forEach((b) => {
+      const isAct = b.dataset.lmode === lyricsState.mode;
+      b.classList.toggle("active-cyan", isAct && lyricsState.mode === "dj");
+      b.classList.toggle("active-amber", isAct && lyricsState.mode !== "dj");
+    });
   }
 
-  document.getElementById("btnSrcMode").onclick = () => {
-    const order = ["dj", "lyrics", "overlay"];
-    lyricsState.mode = order[(order.indexOf(lyricsState.mode) + 1) % 3];
-    pushLyricsState();
-  };
   document.querySelectorAll("[data-lmode]").forEach((b) => {
     b.onclick = () => { lyricsState.mode = b.dataset.lmode; pushLyricsState(); };
   });

@@ -169,8 +169,18 @@
         </div>
       </div>
 
-      <!-- Transition + HDMI TV Out + Source Switcher + Blackout + Stems/EQ -->
+      <!-- Quick 1-click HDMI TV Source Switcher: VIDEO | LETRA | MIX + HDMI + BLK -->
+      <div class="mix-src-row">
+        <button class="hw-btn src-btn active-cyan" data-lmode="dj" id="mixSrcDj" title="Enviar Videos de los Decks a la TV">VIDEO</button>
+        <button class="hw-btn src-btn" data-lmode="lyrics" id="mixSrcLyr" title="Enviar Letras con Fondo a la TV">LETRA</button>
+        <button class="hw-btn src-btn" data-lmode="overlay" id="mixSrcMix" title="Enviar Letras encima del Video DJ">MIX</button>
+        <button class="hw-btn src-btn" id="btnHdmiOut" title="Encender/Apagar TV HDMI">HDMI</button>
+        <button class="hw-btn src-btn" id="btnBlackout" title="Pantalla Negra (Blackout)">BLK</button>
+      </div>
+
+      <!-- Transition + Stems/EQ -->
       <div class="mix-trans-row">
+        <span class="tr-lbl">TRANS:</span>
         <select id="transSel" class="dark-sel sm-sel" title="Video Transition">
           <option value="fade">FADE</option>
           <option value="cut">CUT</option>
@@ -180,9 +190,6 @@
           <option value="zoom">ZOOM</option>
           <option value="satellite">SATELLITE</option>
         </select>
-        <button class="hw-btn stem-toggle" id="btnHdmiOut" title="Send video to HDMI 2nd TV / Projector">HDMI</button>
-        <button class="hw-btn stem-toggle active-cyan" id="btnSrcMode" title="Switch TV: DJ Video -> Letras -> Letras+DJ">TV:DJ</button>
-        <button class="hw-btn stem-toggle" id="btnBlackout" title="Fade HDMI TV to Black">BLK</button>
         <button class="hw-btn stem-toggle" id="btnStems">EQ</button>
       </div>
 

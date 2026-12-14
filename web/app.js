@@ -549,7 +549,7 @@
     imgPath: "",
     imgFit: "contain"
   };
-  let songsDb = [], activeSongId = null, activeArtist = "__ALL__", activeSlideIdx = -1, editingSongId = null;
+  let songsDb = [], activeSongId = null, activeArtist = "__ALL__", activeLang = "es", activeSlideIdx = -1, editingSongId = null;
   let imagesDb = [], activeImgId = null, imgAutoTimer = null;
   let bgCollections = [], activeBgColId = null;
 
@@ -732,12 +732,18 @@
   function renderArtistFolders() {
     const wrap = document.getElementById("artistFolders");
     if (!wrap) return;
+    const q = (document.getElementById("songSearch").value || "").toLowerCase().trim();
     const counts = new Map();
+    let langTotal = 0;
     for (const s of songsDb) {
+      if (activeLang !== "all" && (s.lang || "es") !== activeLang) continue;
+      langTotal++;
       const art = (s.artist || "Sin Artista").trim() || "Sin Artista";
+      if (q && !art.toLowerCase().includes(q)) continue;
       counts.set(art, (counts.get(art) || 0) + 1);
     }
-    const artists = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b));
+    // Sort by song count descending, then alphabetically
+    const artists = Array.from(counts.keys()).sort((a, b) => (counts.get(b) - counts.get(a)) || a.localeCompare(b));
     if (activeArtist !== "__ALL__" && !counts.has(activeArtist)) activeArtist = "__ALL__";
 
     wrap.innerHTML = "";
@@ -748,27 +754,64 @@
       el.onclick = () => { activeArtist = key; renderArtistFolders(); renderSongList(); };
       wrap.appendChild(el);
     };
-    addFolder("__ALL__", "&#128218;", "Todos los Artistas", songsDb.length);
-    for (const art of artists) addFolder(art, "&#128193;", art, counts.get(art));
+    addFolder("__ALL__", "&#128218;", "Todos los Artistas", langTotal);
+    const maxArt = 120;
+    for (let i = 0; i < Math.min(artists.length, maxArt); i++) {
+      const art = artists[i];
+      addFolder(art, "&#128193;", art, counts.get(art));
+    }
+    if (artists.length > maxArt) {
+      const more = document.createElement("div");
+      more.className = "ls-more-hint";
+      more.textContent = `+${artists.length - maxArt} artistas más (usa el buscador)`;
+      wrap.appendChild(more);
+    }
   }
 
   function renderSongList() {
     const q = (document.getElementById("songSearch").value || "").toLowerCase().trim();
     const wrap = document.getElementById("songList");
     const hdr = document.getElementById("artistSongsHdr");
-    if (hdr) hdr.textContent = q ? `RESULTADOS: "${q.toUpperCase()}"` : (activeArtist === "__ALL__" ? "TODAS LAS CANCIONES" : `CANCIONES — ${activeArtist.toUpperCase()}`);
     wrap.innerHTML = "";
+    const matches = [];
     for (const s of songsDb) {
+      if (activeLang !== "all" && (s.lang || "es") !== activeLang) continue;
       const art = (s.artist || "Sin Artista").trim() || "Sin Artista";
       if (!q && activeArtist !== "__ALL__" && art !== activeArtist) continue;
       if (q && !(s.title.toLowerCase().includes(q) || art.toLowerCase().includes(q) || (s.raw || "").toLowerCase().includes(q))) continue;
+      matches.push(s);
+    }
+    if (hdr) hdr.textContent = q ? `RESULTADOS (${matches.length})` : (activeArtist === "__ALL__" ? `CANCIONES (${matches.length})` : `${activeArtist.toUpperCase()} (${matches.length})`);
+
+    const limit = 150;
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < Math.min(matches.length, limit); i++) {
+      const s = matches[i];
+      const art = (s.artist || "Sin Artista").trim() || "Sin Artista";
       const div = document.createElement("div");
       div.className = "ls-song-item" + (s.id === activeSongId ? " active" : "");
       div.innerHTML = `<div class="st">${s.title}</div><div class="sa">${art}</div>`;
       div.onclick = () => { activeSongId = s.id; activeSlideIdx = -1; renderSongList(); renderSlides(); };
-      wrap.appendChild(div);
+      frag.appendChild(div);
     }
+    if (matches.length > limit) {
+      const more = document.createElement("div");
+      more.className = "ls-more-hint";
+      more.textContent = `Mostrando ${limit} de ${matches.length} — escribe en el buscador para filtrar`;
+      frag.appendChild(more);
+    }
+    wrap.appendChild(frag);
   }
+
+  document.querySelectorAll("[data-lang]").forEach((b) => {
+    b.classList.toggle("active-cyan", b.dataset.lang === activeLang);
+    b.onclick = () => {
+      activeLang = b.dataset.lang;
+      activeArtist = "__ALL__";
+      document.querySelectorAll("[data-lang]").forEach((x) => x.classList.toggle("active-cyan", x.dataset.lang === activeLang));
+      renderArtistFolders(); renderSongList();
+    };
+  });
 
   function renderSlides() {
     const grid = document.getElementById("slideGrid");
@@ -817,7 +860,11 @@
     });
   }
 
-  document.getElementById("songSearch").oninput = renderSongList;
+  let songSearchTimer = null;
+  document.getElementById("songSearch").oninput = () => {
+    clearTimeout(songSearchTimer);
+    songSearchTimer = setTimeout(() => { renderArtistFolders(); renderSongList(); }, 90);
+  };
 
   // Song Editor Modal
   const edModal = document.getElementById("songEditorModal");
@@ -842,9 +889,10 @@
   };
   document.getElementById("btnDelSong").onclick = () => {
     if (!activeSongId) return;
-    songsDb = songsDb.filter((x) => x.id !== activeSongId);
+    const delId = activeSongId;
+    songsDb = songsDb.filter((x) => x.id !== delId);
     activeSongId = songsDb[0] ? songsDb[0].id : null;
-    post({ cmd: "saveSongs", songs: songsDb });
+    post({ cmd: "deleteSong", id: delId });
     renderArtistFolders(); renderSongList(); renderSlides();
   };
   document.getElementById("closeSongEd").onclick = () => edModal.classList.add("hidden");
@@ -944,15 +992,17 @@
     const title = document.getElementById("edTitle").value.trim() || "Sin Título";
     const artist = document.getElementById("edArtist").value.trim();
     const raw = document.getElementById("edRaw").value;
+    let savedSong = null;
     if (editingSongId) {
       const s = songsDb.find((x) => x.id === editingSongId);
-      if (s) { s.title = title; s.artist = artist; s.raw = raw; }
+      if (s) { s.title = title; s.artist = artist; s.raw = raw; savedSong = s; }
     } else {
       const id = "s_" + Date.now();
-      songsDb.unshift({ id, title, artist, raw });
+      savedSong = { id, title, artist, lang: activeLang === "en" ? "en" : "es", raw };
+      songsDb.unshift(savedSong);
       activeSongId = id;
     }
-    post({ cmd: "saveSongs", songs: songsDb });
+    if (savedSong) post({ cmd: "upsertSong", song: savedSong });
     edModal.classList.add("hidden");
     renderArtistFolders(); renderSongList(); renderSlides();
   };
@@ -1483,12 +1533,19 @@
         sel.innerHTML = m.audioDevices.map((n, i) => `<option value="${i}">${n}</option>`).join("");
         const msel = document.getElementById("monitorSel");
         msel.innerHTML = (m.monitors || ["Auto (HDMI / 2nd Monitor)"]).map((n, i) => `<option value="${i}">${n}</option>`).join("");
-        songsDb = m.songs || [];
         imagesDb = m.images || [];
         bgCollections = m.bgCollections || [];
-        if (songsDb.length && !activeSongId) activeSongId = songsDb[0].id;
         if (bgCollections.length && !activeBgColId) activeBgColId = bgCollections[0].id;
-        renderArtistFolders(); renderSongList(); renderSlides(); renderImagesGallery(); renderBgCollections(); renderBgBinGrid(); pushLyricsState();
+        renderImagesGallery(); renderBgCollections(); renderBgBinGrid(); pushLyricsState();
+        if (m.songsFile) {
+          fetch(`${state.mediaBase}/media?p=${encodeURIComponent(m.songsFile)}`)
+            .then((r) => r.json())
+            .then((arr) => {
+              songsDb = Array.isArray(arr) ? arr : [];
+              if (songsDb.length && !activeSongId) activeSongId = songsDb[0].id;
+              renderArtistFolders(); renderSongList(); renderSlides();
+            }).catch(() => {});
+        }
         const ft = document.getElementById("folderTree");
         ft.innerHTML = `<div class="ft-sec">Library</div>
           <div class="ft-item" data-dir="${m.folders.videos}">&#127916; Videos</div>
@@ -1574,7 +1631,7 @@
         }
         if (added > 0) {
           activeSongId = songsDb[0].id;
-          post({ cmd: "saveSongs", songs: songsDb });
+          for (let k = 0; k < added; k++) post({ cmd: "upsertSong", song: songsDb[k] });
           renderArtistFolders(); renderSongList(); renderSlides();
         }
       } else if (m.type === "imagesPicked") {

@@ -430,8 +430,13 @@
           <button class="hw-btn sm cyan-btn" id="btnNewSong">+ Nueva</button>
         </div>
       </div>
-      <div style="padding:6px">
+      <div style="padding:6px;display:flex;flex-direction:column;gap:5px">
         <input type="text" id="songSearch" class="ls-input" placeholder="Buscar canci&oacute;n, artista o letra...">
+        <div class="lang-filter-row">
+          <button class="hw-btn sm active-cyan" data-lang="all">Todos</button>
+          <button class="hw-btn sm" data-lang="es">Espa&ntilde;ol</button>
+          <button class="hw-btn sm" data-lang="en">English</button>
+        </div>
       </div>
       <div class="ls-artist-hdr">CARPETAS DE ARTISTAS</div>
       <div id="artistFolders" class="ls-artist-folders"></div>

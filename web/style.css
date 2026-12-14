@@ -325,6 +325,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 .ls-col { display: flex; flex-direction: column; border-right: 1px solid #0b0d10; min-height: 0; }
 .ls-col-hdr { height: 32px; background: #22262e; border-bottom: 1px solid #101216; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; color: #b5bfd0; flex-shrink: 0; }
 .ls-songs { width: 295px; background: #15181e; flex-shrink: 0; }
+.lang-filter-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.ls-more-hint { text-align: center; font-size: 10px; color: #7e889a; padding: 8px 6px; }
 .ls-artist-hdr { font-size: 9.5px; font-weight: 800; letter-spacing: 0.7px; color: #7e889a; padding: 4px 8px 3px; background: #191d24; border-top: 1px solid #0d0f13; border-bottom: 1px solid #0d0f13; flex-shrink: 0; }
 .ls-artist-folders { max-height: 158px; overflow-y: auto; padding: 4px 6px; display: flex; flex-direction: column; gap: 3px; border-bottom: 1px solid #0b0d10; flex-shrink: 0; }
 .art-folder { display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: #1c2028; border: 1px solid #2b313d; border-radius: 4px; cursor: pointer; font-size: 11px; color: #cfd7e6; }

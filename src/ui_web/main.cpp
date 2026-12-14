@@ -576,7 +576,7 @@ struct Host {
             {"audioStatus", audioStatus},
             {"audioOk", audioOk},
             {"monitors", monsJ},
-            {"songs", loadSongsDb()},
+            {"songsFile", "d:/freedomdj/freedomdj_songs.json"},
             {"images", loadImagesDb()},
             {"bgCollections", loadBgCollectionsDb()},
             {"samplerPads", pads}
@@ -637,6 +637,27 @@ struct Host {
         }
         else if (cmd == "saveSongs") {
             if (msg.contains("songs") && msg["songs"].is_array()) saveSongsDb(msg["songs"]);
+        }
+        else if (cmd == "upsertSong") {
+            if (msg.contains("song") && msg["song"].is_object()) {
+                auto songs = loadSongsDb();
+                std::string sid = msg["song"].value("id", "");
+                bool found = false;
+                for (auto& s : songs) {
+                    if (s.value("id", "") == sid) { s = msg["song"]; found = true; break; }
+                }
+                if (!found) songs.insert(songs.begin(), msg["song"]);
+                saveSongsDb(songs);
+            }
+        }
+        else if (cmd == "deleteSong") {
+            std::string sid = msg.value("id", "");
+            if (!sid.empty()) {
+                auto songs = loadSongsDb();
+                json filtered = json::array();
+                for (auto& s : songs) if (s.value("id", "") != sid) filtered.push_back(std::move(s));
+                saveSongsDb(filtered);
+            }
         }
         else if (cmd == "pickSongFiles") {
             auto files = openMultiFilesDialogUtf8(hwnd, L"Lyrics Files (*.txt;*.lrc;*.json)\0*.txt;*.lrc;*.json\0All Files\0*.*\0");

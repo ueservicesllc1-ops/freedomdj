@@ -425,7 +425,10 @@
     <aside class="ls-col ls-songs">
       <div class="ls-col-hdr">
         <span>CANCIONES POR ARTISTA</span>
-        <button class="hw-btn sm cyan-btn" id="btnNewSong">+ Nueva</button>
+        <div style="display:flex;gap:4px">
+          <button class="hw-btn sm" id="btnImportSongs" title="Importar archivos .txt, .lrc o .json">Importar</button>
+          <button class="hw-btn sm cyan-btn" id="btnNewSong">+ Nueva</button>
+        </div>
       </div>
       <div style="padding:6px">
         <input type="text" id="songSearch" class="ls-input" placeholder="Buscar canci&oacute;n, artista o letra...">

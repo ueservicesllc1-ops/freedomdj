@@ -638,6 +638,27 @@ struct Host {
         else if (cmd == "saveSongs") {
             if (msg.contains("songs") && msg["songs"].is_array()) saveSongsDb(msg["songs"]);
         }
+        else if (cmd == "pickSongFiles") {
+            auto files = openMultiFilesDialogUtf8(hwnd, L"Lyrics Files (*.txt;*.lrc;*.json)\0*.txt;*.lrc;*.json\0All Files\0*.*\0");
+            if (!files.empty()) {
+                json arr = json::array();
+                for (const auto& f : files) {
+                    auto p = utf8ToPath(f);
+                    std::ifstream in(p, std::ios::binary);
+                    if (!in) continue;
+                    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                    // Strip UTF-8 BOM if present
+                    if (content.size() >= 3 && (unsigned char)content[0] == 0xEF && (unsigned char)content[1] == 0xBB && (unsigned char)content[2] == 0xBF)
+                        content.erase(0, 3);
+                    arr.push_back({
+                        {"name", pathToUtf8(p.stem())},
+                        {"ext", pathToUtf8(p.extension())},
+                        {"content", content}
+                    });
+                }
+                if (!arr.empty()) postJson({{"type", "songsImported"}, {"files", arr}});
+            }
+        }
         else if (cmd == "saveImages") {
             if (msg.contains("images") && msg["images"].is_array()) saveImagesDb(msg["images"]);
         }

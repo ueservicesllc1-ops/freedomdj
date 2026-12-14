@@ -818,6 +818,7 @@
 
   // Song Editor Modal
   const edModal = document.getElementById("songEditorModal");
+  document.getElementById("btnImportSongs").onclick = () => post({ cmd: "pickSongFiles" });
   document.getElementById("btnNewSong").onclick = () => {
     editingSongId = null;
     document.getElementById("songEdHdr").textContent = "NUEVA CANCIÓN";
@@ -1440,6 +1441,46 @@
         for (const id of ["btnHdmiOut", "lsHdmiBtn", "imgHdmiBtn"]) {
           const b = document.getElementById(id);
           if (b) { b.classList.toggle("active-cyan", hdmiOpen); b.textContent = hdmiOpen ? "HDMI ON" : (id === "btnHdmiOut" ? "HDMI" : "HDMI TV"); }
+        }
+      } else if (m.type === "songsImported") {
+        let added = 0;
+        for (const f of (m.files || [])) {
+          const ext = (f.ext || "").toLowerCase();
+          if (ext === ".json") {
+            try {
+              const parsed = JSON.parse(f.content);
+              const list = Array.isArray(parsed) ? parsed : [parsed];
+              for (const it of list) {
+                if (!it || !it.title) continue;
+                songsDb.unshift({
+                  id: it.id || `imp_${Date.now()}_${added}`,
+                  title: String(it.title).trim(),
+                  artist: String(it.artist || "Importadas").trim(),
+                  raw: String(it.raw || it.lyrics || "")
+                });
+                added++;
+              }
+            } catch {}
+          } else {
+            let artist = activeArtist !== "__ALL__" ? activeArtist : "Importadas";
+            let title = f.name || "Sin Título";
+            if (title.includes(" - ")) {
+              const parts = title.split(" - ");
+              artist = parts[0].trim() || artist;
+              title = parts.slice(1).join(" - ").trim() || title;
+            }
+            let raw = (f.content || "").replace(/\r\n/g, "\n");
+            if (ext === ".lrc") {
+              raw = raw.replace(/\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/g, "").replace(/\[(?:ti|ar|al|by|offset):[^\]]*\]/gi, "").trim();
+            }
+            songsDb.unshift({ id: `imp_${Date.now()}_${added}`, title, artist, raw });
+            added++;
+          }
+        }
+        if (added > 0) {
+          activeSongId = songsDb[0].id;
+          post({ cmd: "saveSongs", songs: songsDb });
+          renderArtistFolders(); renderSongList(); renderSlides();
         }
       } else if (m.type === "imagesPicked") {
         const added = (m.items || []).map((it, i) => ({ id: `img_${Date.now()}_${i}`, name: it.name, path: it.path }));

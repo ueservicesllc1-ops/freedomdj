@@ -24,31 +24,65 @@
 (() => {
   const vids = [document.getElementById("v0"), document.getElementById("v1")];
   const st = {
-    mediaBase: "",
+    mediaBase: window.location.origin,
     xf: 0.5,
     transition: "fade",
     blackout: false,
     decks: [
-      { isVideo: false, playing: false, pos: 0, rate: 1 },
-      { isVideo: false, playing: false, pos: 0, rate: 1 }
+      { isVideo: false, playing: false, pos: 0, rate: 1, url: "" },
+      { isVideo: false, playing: false, pos: 0, rate: 1, url: "" }
     ]
   };
-  vids[0].style.display = "none";
-  vids[1].style.display = "none";
+  vids.forEach((v) => { v.style.display = "none"; v._playPending = false; v._lastSeek = 0; });
 
-  function sync() {
-    for (let d = 0; d < 2; d++) {
-      const dk = st.decks[d], v = vids[d];
-      if (!dk.isVideo || v.readyState < 1) continue;
-      if (dk.playing) {
-        if (v.paused) v.play().catch(() => {});
-        if (Math.abs(v.playbackRate - dk.rate) > 0.01) v.playbackRate = Math.max(0.25, Math.min(4, dk.rate));
-        if (Math.abs(v.currentTime - dk.pos) > 0.16) v.currentTime = dk.pos;
+  function setDeckVideo(d, path, isVideo) {
+    const v = vids[d], dk = st.decks[d];
+    dk.isVideo = !!isVideo;
+    if (!isVideo || !path) {
+      dk.url = "";
+      v.pause(); v.removeAttribute("src"); v.style.display = "none";
+      return;
+    }
+    const base = st.mediaBase || window.location.origin;
+    const url = `${base}/media?p=${encodeURIComponent(path)}`;
+    if (dk.url === url) return; // Already loaded — never reload unnecessarily!
+    dk.url = url;
+    v._playPending = false;
+    v._lastSeek = 0;
+    v.src = url;
+    v.style.display = "block";
+    v.load();
+  }
+
+  function safeSyncVideo(v, dk, now) {
+    if (!dk.isVideo || v.readyState < 2) return; // Wait for HAVE_CURRENT_DATA so we never stall decoder!
+    if (dk.playing) {
+      if (v.paused && !v._playPending) {
+        v._playPending = true;
+        v.play().catch(() => {}).finally(() => { v._playPending = false; });
+      }
+      const drift = dk.pos - v.currentTime;
+      if (Math.abs(drift) > 0.40 && !v.seeking && (now - v._lastSeek) > 750) {
+        v._lastSeek = now;
+        v.currentTime = dk.pos;
       } else {
-        if (!v.paused) v.pause();
-        if (Math.abs(v.currentTime - dk.pos) > 0.08) v.currentTime = dk.pos;
+        // Gentle rate nudge keeps audio/video locked without ever hard-seeking!
+        const nudge = Math.abs(drift) > 0.06 ? Math.max(-0.04, Math.min(0.04, drift * 0.25)) : 0;
+        const targetRate = Math.max(0.25, Math.min(4, dk.rate + nudge));
+        if (Math.abs(v.playbackRate - targetRate) > 0.01) v.playbackRate = targetRate;
+      }
+    } else {
+      if (!v.paused) v.pause();
+      if (Math.abs(v.currentTime - dk.pos) > 0.12 && !v.seeking && (now - v._lastSeek) > 200) {
+        v._lastSeek = now;
+        v.currentTime = dk.pos;
       }
     }
+  }
+
+  function sync() {
+    const now = performance.now();
+    for (let d = 0; d < 2; d++) safeSyncVideo(vids[d], st.decks[d], now);
 
     const pA = st.decks[0].playing && st.decks[0].isVideo;
     const pB = st.decks[1].playing && st.decks[1].isVideo;
@@ -92,29 +126,18 @@
     window.chrome.webview.addEventListener("message", (ev) => {
       const m = ev.data;
       if (m.type === "videoInit") {
-        st.mediaBase = m.mediaBase;
+        if (m.mediaBase) st.mediaBase = m.mediaBase;
         st.xf = m.xf ?? 0.5;
         st.transition = m.transition || "fade";
         st.blackout = !!m.blackout;
         document.getElementById("blackout").classList.toggle("on", st.blackout);
-        for (let d = 0; d < 2; d++) {
-          if (m.decks && m.decks[d] && m.decks[d].isVideo && m.decks[d].path) {
-            st.decks[d].isVideo = true;
-            vids[d].src = `${st.mediaBase}/media?p=${encodeURIComponent(m.decks[d].path)}`;
-            vids[d].style.display = "block";
-            vids[d].load();
-          }
+        if (m.decks) {
+          for (let d = 0; d < 2; d++) setDeckVideo(d, m.decks[d].path, m.decks[d].isVideo);
         }
+        sync();
       } else if (m.type === "deckLoaded") {
-        const d = m.deck;
-        st.decks[d].isVideo = !!m.isVideo;
-        if (m.isVideo) {
-          vids[d].src = `${st.mediaBase}/media?p=${encodeURIComponent(m.path)}`;
-          vids[d].style.display = "block";
-          vids[d].load();
-        } else {
-          vids[d].pause(); vids[d].removeAttribute("src"); vids[d].style.display = "none";
-        }
+        setDeckVideo(m.deck, m.path, m.isVideo);
+        sync();
       } else if (m.type === "videoCtrl") {
         if (m.xf !== undefined) st.xf = m.xf;
         if (m.transition !== undefined) st.transition = m.transition;

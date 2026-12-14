@@ -136,9 +136,10 @@ void MediaServer::handleClient(uintptr_t sockVal) {
     reqBuf[n] = '\0';
     std::string req(reqBuf, size_t(n));
 
-    // Parse "GET /path HTTP/1.1"
+    // Parse "GET /path HTTP/1.1" or "HEAD /path HTTP/1.1"
     size_t sp1 = req.find(' '), sp2 = (sp1 != std::string::npos) ? req.find(' ', sp1 + 1) : std::string::npos;
     if (sp1 == std::string::npos || sp2 == std::string::npos) { closesocket(s); return; }
+    bool isHead = (req.compare(0, sp1, "HEAD") == 0);
     std::string target = req.substr(sp1 + 1, sp2 - sp1 - 1);
 
     std::filesystem::path filePath;
@@ -202,7 +203,7 @@ void MediaServer::handleClient(uintptr_t sockVal) {
             mimeForExt(filePath), (unsigned long long)len);
     }
 
-    if (sendAll(s, hdr, std::strlen(hdr)) && len > 0) {
+    if (sendAll(s, hdr, std::strlen(hdr)) && !isHead && len > 0) {
         f.seekg(std::streamoff(start), std::ios::beg);
         std::vector<char> chunk(131072);
         uint64_t rem = len;

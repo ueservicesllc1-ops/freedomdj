@@ -27,6 +27,7 @@
     automixStartMs: 0,
     automixPendingPlay: [false, false],
     automixLoading: [false, false],
+    automixFadeWhenReady: -1,
     decks: [
       { title: "", path: "", isVideo: false, bpm: 0, firstBeat: 0, dur: 0, pos: 0, playing: false, rate: 1, vu: 0, waveform: [], wfRms: [], wfHigh: [], padMode: 0, loopIdx: 3, pfl: false },
       { title: "", path: "", isVideo: false, bpm: 0, firstBeat: 0, dur: 0, pos: 0, playing: false, rate: 1, vu: 0, waveform: [], wfRms: [], wfHigh: [], padMode: 0, loopIdx: 3, pfl: false }
@@ -77,26 +78,47 @@
       mv.pause(); mv.removeAttribute("src"); mv.style.display = "none";
       return;
     }
-    const url = `${state.mediaBase}/media?p=${encodeURIComponent(path)}`;
-    jv.src = url; jv.classList.add("on"); jv.load();
-    mv.src = url; mv.style.display = "block"; mv.load();
+    const base = state.mediaBase || window.location.origin;
+    const url = `${base}/media?p=${encodeURIComponent(path)}`;
+    for (const v of [jv, mv]) {
+      v._playPending = false;
+      v._lastSeek = 0;
+      v.src = url;
+      v.load();
+    }
+    jv.classList.add("on");
+    mv.style.display = "block";
   }
 
   function syncVideos() {
+    const now = performance.now();
     let anyVid = false;
     for (let d = 0; d < 2; d++) {
       const dk = state.decks[d];
       if (!dk.isVideo) continue;
       anyVid = true;
       for (const v of [jogVids[d], mixVids[d]]) {
-        if (v.readyState < 1) continue;
+        if (v.readyState < 2) continue; // Wait for HAVE_CURRENT_DATA (prevents black-screen seek storm!)
         if (dk.playing) {
-          if (v.paused) v.play().catch(() => {});
-          if (Math.abs(v.playbackRate - dk.rate) > 0.01) v.playbackRate = Math.max(0.25, Math.min(4, dk.rate));
-          if (Math.abs(v.currentTime - dk.pos) > 0.18) v.currentTime = dk.pos;
+          if (v.paused && !v._playPending) {
+            v._playPending = true;
+            v.play().catch(() => {}).finally(() => { v._playPending = false; });
+          }
+          const drift = dk.pos - v.currentTime;
+          if (Math.abs(drift) > 0.40 && !v.seeking && (now - (v._lastSeek || 0)) > 750) {
+            v._lastSeek = now;
+            v.currentTime = dk.pos;
+          } else {
+            const nudge = Math.abs(drift) > 0.06 ? Math.max(-0.04, Math.min(0.04, drift * 0.25)) : 0;
+            const targetRate = Math.max(0.25, Math.min(4, dk.rate + nudge));
+            if (Math.abs(v.playbackRate - targetRate) > 0.01) v.playbackRate = targetRate;
+          }
         } else {
           if (!v.paused) v.pause();
-          if (Math.abs(v.currentTime - dk.pos) > 0.08) v.currentTime = dk.pos;
+          if (Math.abs(v.currentTime - dk.pos) > 0.12 && !v.seeking && (now - (v._lastSeek || 0)) > 200) {
+            v._lastSeek = now;
+            v.currentTime = dk.pos;
+          }
         }
       }
     }
@@ -671,9 +693,9 @@
 
     if (!state.decks[nextD].path) {
       if (!loadNextIntoDeck(nextD, true)) return;
+      // Wait for nextD to actually finish loading before starting the crossfade!
       state.automixFrom = active;
-      state.automixFading = true;
-      state.automixStartMs = performance.now();
+      state.automixFadeWhenReady = nextD;
       return;
     }
     if (!state.decks[nextD].playing) {
@@ -908,6 +930,11 @@
           if (canSmartSync(m.deck)) post({ cmd: "sync", deck: m.deck });
           else post({ cmd: "rate", deck: m.deck, val: 1.0 });
           post({ cmd: "play", deck: m.deck });
+          if (state.automixFadeWhenReady === m.deck) {
+            state.automixFadeWhenReady = -1;
+            state.automixFading = true;
+            state.automixStartMs = performance.now();
+          }
         }
       } else if (m.type === "videoOutState") {
         hdmiOpen = !!m.open;

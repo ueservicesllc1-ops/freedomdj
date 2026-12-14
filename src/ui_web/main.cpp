@@ -116,6 +116,7 @@ Interface* makeCallback(Fn&& fn) {
 
 struct PendingTrackLoad {
     int deck = 0;
+    uint64_t gen = 0;
     std::string path;
     std::unique_ptr<fdj::Track> track;
     fdj::Analysis analysis;
@@ -177,6 +178,7 @@ struct Host {
 
     std::mutex loadMtx;
     std::vector<PendingTrackLoad> readyLoads;
+    std::array<std::atomic<uint64_t>, 2> loadGen{0, 0};
     std::array<std::string, 2> deckPaths;
     std::array<float, 2> vuSmooth{0.f, 0.f};
     float masterVuSmooth = 0.f;
@@ -292,7 +294,8 @@ struct Host {
         }
 
         videoOutVisible = true;
-        postVideoJson({{"type", "videoCtrl"}, {"xf", curXf}, {"transition", curTransition}, {"blackout", curBlackout}});
+        // Send full state (video_out.html only reloads <video> if URL actually changed!)
+        sendVideoInit();
         std::string monLabel = (targetIdx >= 0 && useFullscreenOnHdmi) ? mons[targetIdx].label : "Windowed Preview (No 2nd HDMI detected)";
         postJson({{"type", "videoOutState"}, {"open", true}, {"monitor", monLabel}});
     }
@@ -315,10 +318,12 @@ struct Host {
 
     void loadDeckAsync(int d, const std::string& utf8Path) {
         if (d < 0 || d > 1 || utf8Path.empty()) return;
+        uint64_t gen = ++loadGen[d];
         postJson({{"type", "deckLoading"}, {"deck", d}, {"name", pathToUtf8(utf8ToPath(utf8Path).stem())}});
-        std::thread([this, d, utf8Path]() {
+        std::thread([this, d, gen, utf8Path]() {
             PendingTrackLoad res;
             res.deck = d;
+            res.gen = gen;
             res.path = utf8Path;
             res.track = fdj::loadTrack(utf8Path, fdj::Engine::kSampleRate);
             if (res.track) res.analysis = fdj::analyzeTrack(*res.track, 6000);
@@ -335,6 +340,8 @@ struct Host {
             ready.swap(readyLoads);
         }
         for (auto& r : ready) {
+            // Discard stale background loads if a newer track was requested for this deck!
+            if (r.gen != loadGen[r.deck].load()) continue;
             if (!r.track) {
                 postJson({{"type", "deckError"}, {"deck", r.deck}, {"msg", "Cannot decode file"}});
                 continue;

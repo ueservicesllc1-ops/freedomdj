@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Freedom Studios — Suite Nativa de Audio, Video y Proyección para Windows</title>
+  <meta name="description" content="Freedom Studios por Freedom Labs. Mezcla de audio profesional ASIO/WASAPI, video GPU 60 FPS en HDMI, proyección de letras e imágenes para iglesias y escenarios en vivo.">
+  <link rel="icon" href="assets/app_icon.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="container header-inner">
+    <a href="#inicio" class="brand-link">
+      <img src="assets/app_icon.png" alt="Freedom Studios">
+      <div>Freedom <span>Studios</span></div>
+    </a>
+    <nav class="nav-links" aria-label="Navegación principal">
+      <a href="#quienes-somos">Quiénes Somos</a>
+      <a href="#galeria">Galería</a>
+      <a href="#manual">Manual</a>
+      <a href="#descarga">Descargar</a>
+      <a href="#contacto">Contacto</a>
+    </nav>
+    <a href="https://github.com/ueservicesllc1-ops/freedomdj/releases/download/v1.0.0/FreedomStudios_Setup_v1.0.0.exe" class="btn btn-primary btn-sm">Descargar v1.0.0</a>
+  </div>
+</header>
+
+<main>
+  <!-- HERO -->
+  <section id="inicio" class="hero">
+    <div class="container hero-grid">
+      <div>
+        <span class="eyebrow">Freedom Labs &mdash; Windows 10 / 11 x64 &mdash; v1.0.0</span>
+        <h1>Audio profesional, video HDMI y proyección en una sola consola.</h1>
+        <p class="lead" style="margin-top:22px">
+          Freedom Studios unifica mezcla de audio de baja latencia en C++20, video acelerado por GPU a 60 FPS, gestión de letras por artista y anuncios pre-cargados para operación continua en iglesias y eventos en vivo.
+        </p>
+        <div class="hero-actions">
+          <a href="https://github.com/ueservicesllc1-ops/freedomdj/releases/download/v1.0.0/FreedomStudios_Setup_v1.0.0.exe" class="btn btn-primary">Descargar para Windows (28.8 MB)</a>
+          <a href="#manual" class="btn btn-ghost">Leer Manual de Usuario</a>
+        </div>
+        <div class="hero-meta">
+          <div>
+            <div class="meta-k">Motor de Audio</div>
+            <div class="meta-v">ASIO / WASAPI 48 kHz</div>
+          </div>
+          <div>
+            <div class="meta-k">Salida HDMI</div>
+            <div class="meta-v">GPU 60 FPS Sin Bordes</div>
+          </div>
+          <div>
+            <div class="meta-k">Actualizaciones</div>
+            <div class="meta-v">Automáticas vía GitHub</div>
+          </div>
+        </div>
+      </div>
+      <div class="hero-brand-card">
+        <img src="assets/freedom_studios_logo.jpg" alt="Freedom Studios">
+      </div>
+    </div>
+  </section>
+
+  <!-- QUIENES SOMOS -->
+  <section id="quienes-somos" class="band">
+    <div class="container">
+      <div class="about-grid">
+        <div>
+          <span class="eyebrow">01 / Quiénes Somos</span>
+          <h2>Ingeniería directa para equipos de producción e iglesias.</h2>
+        </div>
+        <div class="about-body">
+          <p>
+            <strong>Freedom Labs</strong> desarrolla software nativo para Windows enfocado en estabilidad en vivo. Freedom Studios nació de una necesidad real en cabina: reemplazar múltiples programas desconectados (reproductor de pistas, mezclador de video y software de letras) por una sola herramienta rápida, confiable y sin sobrecarga innecesaria.
+          </p>
+          <p>
+            El motor de audio está escrito en C++20 sin bloqueos en el hilo en tiempo real, con soporte nativo para interfaces profesionales ASIO y WASAPI, separación de Stems, Automix inteligente y decodificación de video por hardware Direct3D 11 para proyectores y pantallas HDMI secundarias.
+          </p>
+        </div>
+      </div>
+
+      <div class="pillars">
+        <div class="pillar">
+          <span class="pillar-num">01 — ESTABILIDAD NATIVA</span>
+          <h3>Cero cortes en vivo</h3>
+          <p>Audio procesado en C++20 a 48 kHz con limitador master, Rubber Band R3 para Key Lock y monitoreo PFL independiente.</p>
+        </div>
+        <div class="pillar">
+          <span class="pillar-num">02 — CONTROL UNIFICADO</span>
+          <h3>Video, Letras e Imágenes</h3>
+          <p>Cambia entre videos de los decks, letras con fondos animados, superposición Letras + Video o anuncios con un solo clic.</p>
+        </div>
+        <div class="pillar">
+          <span class="pillar-num">03 — NUBE Y EVOLUCIÓN</span>
+          <h3>Sincronizado y actualizable</h3>
+          <p>Colecciones de fondos en Backblaze B2, sincronización de canciones en Firestore y auto-actualización directa desde GitHub Releases.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- GALERIA -->
+  <section id="galeria" class="band">
+    <div class="container">
+      <div class="gallery-head">
+        <div>
+          <span class="eyebrow">02 / Galería</span>
+          <h2>Interfaz de operación real.</h2>
+        </div>
+        <p class="lead" style="max-width:420px;font-size:14px">
+          Haz clic sobre cualquier captura para inspeccionarla a pantalla completa.
+        </p>
+      </div>
+
+      <div class="gallery-grid">
+        <figure class="gallery-item wide">
+          <img src="assets/screen_console.jpg" alt="Consola principal Freedom Studios">
+          <figcaption class="gallery-cap">
+            <strong>Consola Principal — Decks A/B, Mezclador de Video y Navegador de 4 Paneles</strong>
+            <span>VISTA PRINCIPAL</span>
+          </figcaption>
+        </figure>
+        <figure class="gallery-item">
+          <img src="assets/screen_lyrics.png" alt="Estudio de Letras y Proyección">
+          <figcaption class="gallery-cap">
+            <strong>Estudio de Letras / Culto y Banco de Fondos por Colección</strong>
+            <span>PROYECCIÓN</span>
+          </figcaption>
+        </figure>
+        <figure class="gallery-item">
+          <img src="assets/screen_deck.jpg" alt="Detalle de Deck y Controles">
+          <figcaption class="gallery-cap">
+            <strong>Detalle de Deck — Pads, Filtro/FX, Loop y Plato con Video</strong>
+            <span>CONTROL DE DECK</span>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- MANUAL DE USUARIO -->
+  <section id="manual" class="band">
+    <div class="container">
+      <span class="eyebrow">03 / Manual de Usuario</span>
+      <h2 style="margin-bottom:44px">Guía completa de operación.</h2>
+
+      <div class="manual-layout">
+        <aside class="manual-toc" aria-label="Capítulos del manual">
+          <div class="toc-title">Contenido</div>
+          <a href="#m-instalacion">01. Instalación y Audio</a>
+          <a href="#m-decks">02. Decks, Mezclador y Automix</a>
+          <a href="#m-hdmi">03. Video y Salida HDMI TV</a>
+          <a href="#m-letras">04. Letras y Banco de Fondos</a>
+          <a href="#m-agregar-letras">05. Cómo Añadir Más Letras</a>
+          <a href="#m-imagenes">06. Imágenes y Anuncios</a>
+          <a href="#m-nube">07. Nube y Actualizaciones</a>
+        </aside>
+
+        <div class="manual-content">
+          <!-- 01 -->
+          <article id="m-instalacion" class="chapter">
+            <span class="chapter-num">CAPÍTULO 01</span>
+            <h3>Instalación y Configuración de Audio</h3>
+            <p>
+              Ejecuta <strong>FreedomStudios_Setup_v1.0.0.exe</strong> en Windows 10 u 11 (64 bits). El instalador configura la aplicación en <code>C:\Program Files\Freedom Studios</code> y crea tu carpeta de datos editables en <code>%APPDATA%\FreedomDJ</code> con las colecciones iniciales de fondos y biblioteca de canciones.
+            </p>
+            <p>
+              Para configurar tu tarjeta de sonido o interfaz USB, abre el botón de <strong>Settings</strong> (engranaje superior derecho):
+            </p>
+            <ul>
+              <li><strong>Audio Output Driver:</strong> elige entre salida <strong>WASAPI</strong> (audio del sistema o interfaces USB) o <strong>ASIO</strong> de ultra baja latencia (ej. Behringer UMC, Focusrite, Yamaha).</li>
+              <li><strong>Buffer Size:</strong> <code>128</code> o <code>256</code> frames ofrece el equilibrio ideal entre latencia mínima y estabilidad sin cortes.</li>
+              <li><strong>Stereo-to-Mono Splitter:</strong> divide una salida estéreo en Canal Izquierdo para el público (Master) y Canal Derecho para audífonos (Pre-escucha PFL).</li>
+              <li><strong>HDMI / External Video Monitor:</strong> selecciona <em>Auto (HDMI / 2nd Monitor)</em> para detectar automáticamente el televisor o proyector secundario.</li>
+            </ul>
+          </article>
+
+          <!-- 02 -->
+          <article id="m-decks" class="chapter">
+            <span class="chapter-num">CAPÍTULO 02</span>
+            <h3>Decks A / B, Mezclador, Stems y Automix</h3>
+            <p>
+              Freedom Studios sigue un flujo profesional de doble deck con onda de ritmo sincronizada en la parte superior y navegador de 4 paneles abajo (Carpetas, Archivos, SideView/Automix e Información de pista).
+            </p>
+            <ul>
+              <li><strong>Cargar canciones o videos MP4:</strong> arrastra cualquier archivo desde el navegador (o desde Windows) directamente sobre el Deck A o Deck B, o usa los botones <strong>A</strong> y <strong>B</strong> en la lista.</li>
+              <li><strong>Transporte y Sincronización:</strong> controla <strong>CUE</strong>, <strong>PLAY/PAUSE</strong>, <strong>SYNC</strong> (iguala BPM y fase), <strong>Match / Key Lock</strong> (mantiene el tono original al cambiar la velocidad con Rubber Band R3) y el fader de <strong>Pitch</strong>.</li>
+              <li><strong>Pads, Loops y FX:</strong> alterna entre <em>HotCue</em>, <em>Rolls</em>, <em>Loops</em> y <em>Sampler</em>; ajusta en tiempo real <strong>Filter</strong>, <strong>Flanger</strong>, <strong>Cut</strong>, <strong>Slip Mode</strong> y <strong>Brake</strong> (efecto frenado de vinilo).</li>
+              <li><strong>EQ de 3 bandas y Stems:</strong> en el mezclador central cambia el botón <strong>EQ</strong> a modo <strong>STEMS</strong> para aislar o atenuar en tiempo real <strong>VOCAL</strong>, <strong>INSTRU</strong> y <strong>BEAT</strong>.</li>
+              <li><strong>Automix Continuo:</strong> abre la pestaña <strong>Automix</strong> en el SideView, agrega canciones con el botón <strong>+</strong> (o arrastrándolas) y pulsa <strong>START AUTOMIX</strong>. El sistema alterna automáticamente Deck A → Deck B → Deck A con fundido suave y precarga inteligente. Usa los controles inferiores (Anterior, Play/Pausa, Stop, Siguiente) para control manual en cualquier momento.</li>
+            </ul>
+
+            <table class="spec-table">
+              <thead>
+                <tr><th>Atajo</th><th>Acción</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>1</code> / <code>2</code> / <code>Q</code></td><td>Play-Pausa / Cue / Sync en Deck A</td></tr>
+                <tr><td><code>7</code> / <code>8</code> / <code>U</code></td><td>Play-Pausa / Cue / Sync en Deck B</td></tr>
+                <tr><td><code>&larr;</code> / <code>&rarr;</code></td><td>Mover Crossfader hacia Deck A o Deck B</td></tr>
+              </tbody>
+            </table>
+          </article>
+
+          <!-- 03 -->
+          <article id="m-hdmi" class="chapter">
+            <span class="chapter-num">CAPÍTULO 03</span>
+            <h3>Video y Salida HDMI a TV o Proyector</h3>
+            <p>
+              Debajo del monitor central de vista previa (16:9) encontrarás la barra de control directo para la pantalla externa:
+            </p>
+            <table class="spec-table">
+              <thead>
+                <tr><th>Botón</th><th>Función en la TV / Proyector HDMI</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>VIDEO</strong></td><td>Envía el video de los Decks A/B con la transición elegida (<em>Fade, Cut, Wipe, Slide, Doors, Zoom, Satellite</em>).</td></tr>
+                <tr><td><strong>LETRA</strong></td><td>Proyecta las letras del módulo de culto junto con el fondo seleccionado (imagen, degradado o video loop).</td></tr>
+                <tr><td><strong>IMG</strong></td><td>Muestra a pantalla completa la imagen, flyer o anuncio activo sin interrumpir el audio de los decks.</td></tr>
+                <tr><td><strong>MIX</strong></td><td>Modo <strong>Letras + Video DJ</strong>: superpone las letras limpias directamente encima del video que se reproduce en los decks.</td></tr>
+                <tr><td><strong>HDMI</strong></td><td>Abre o cierra la ventana sin bordes en el monitor secundario en menos de 20 ms. Cerrar la salida nunca cierra la consola.</td></tr>
+                <tr><td><strong>BLK</strong></td><td>Blackout instantáneo: fundido a negro total en la pantalla HDMI.</td></tr>
+              </tbody>
+            </table>
+          </article>
+
+          <!-- 04 -->
+          <article id="m-letras" class="chapter">
+            <span class="chapter-num">CAPÍTULO 04</span>
+            <h3>Módulo de Letras / Culto y Banco de Fondos</h3>
+            <p>
+              Pulsa <strong>LETRAS / CULTO</strong> en la barra superior para abrir el estudio de proyección a pantalla completa:
+            </p>
+            <ol>
+              <li><strong>Buscar canción:</strong> filtra por idioma (<strong>Todos / Español / English</strong>), elige una carpeta en <strong>Carpetas de Artistas</strong> o escribe cualquier palabra del título, artista o letra en el buscador superior.</li>
+              <li><strong>Proyectar diapositivas:</strong> haz clic en cualquier tarjeta (<strong>Verso</strong> en azul, <strong>Pre-Coro</strong> en turquesa, <strong>Coro</strong> en rojo, <strong>Puente</strong> en morado, <strong>Final</strong> en dorado) para enviarla al instante a la TV HDMI.</li>
+              <li><strong>Quitar la letra sin apagar el video:</strong> haz clic en la primera cartilla <strong>SIN LETRA</strong> (círculo con línea vertical). En modo <strong>LETRAS + DJ</strong>, la letra desaparece y el video continúa limpio; en modo <strong>LETRAS</strong>, se mantiene el fondo sin texto.</li>
+              <li><strong>Personalizar estilo (columna derecha):</strong> ajusta oscurecimiento de fondo (scrim), fuente, tamaño, color, mayúsculas, posición (<strong>Centro</strong> o <strong>Lower Third / Abajo</strong>) y efecto de entrada (<em>Fade, Slide Up, Zoom, Blur Fade, Corte</em>).</li>
+              <li><strong>Banco de Fondos (30% inferior):</strong> a la derecha tienes tus <strong>Colecciones</strong> (Playa, Cielo, Amor, Abstracto, Agua, Fuego, Ciudades, Luces, Iglesia y las nuevas que crees con <strong>+ Nueva</strong>). A la izquierda aparecen las miniaturas: con 1 clic aplicas cualquier imagen o video loop como fondo de las letras, o pulsas <strong>Sin Imagen (Negro)</strong> para fondo negro puro.</li>
+            </ol>
+          </article>
+
+          <!-- 05 -->
+          <article id="m-agregar-letras" class="chapter">
+            <span class="chapter-num">CAPÍTULO 05</span>
+            <h3>Cómo Añadir y Organizar Más Letras</h3>
+            <p>
+              Tienes dos formas rápidas de ampliar tu repertorio de canciones:
+            </p>
+            <p><strong>Opción A — Crear o editar una canción dentro del programa:</strong></p>
+            <ol>
+              <li>Haz clic en <strong>+ Nueva</strong> (o selecciona una canción existente y pulsa <strong>Editar</strong>).</li>
+              <li>Escribe el <strong>Título</strong> y el <strong>Autor / Artista</strong> (si ya estás dentro de una carpeta de artista, se rellena automáticamente; si escribes un artista nuevo, se crea su carpeta).</li>
+              <li>Pega la letra completa en el recuadro y pulsa <strong>Auto-Ordenar</strong>: el sistema detecta estrofas repetidas como <code>[Coro]</code>, numera <code>[Verso 1]</code>, <code>[Pre-Coro]</code>, <code>[Puente]</code> y <code>[Final]</code>, y divide estrofas largas en diapositivas legibles de 4 líneas.</li>
+              <li>También puedes usar los botones rápidos <strong>+ Verso</strong>, <strong>+ Pre-Coro</strong>, <strong>+ Coro</strong>, <strong>+ Puente</strong> y <strong>+ Final</strong> para ajustar cualquier sección manualmente. Pulsa <strong>GUARDAR CANCIÓN</strong>.</li>
+            </ol>
+            <div class="code-block">[Verso 1]
+Escribe aquí las primeras líneas de la estrofa
+Separando cada diapositiva con una línea en blanco
+
+[Pre-Coro]
+Transición hacia el coro
+
+[Coro]
+Estribillo principal de la canción</div>
+
+            <p><strong>Opción B — Importación masiva desde tu PC:</strong></p>
+            <p>
+              Haz clic en el botón <strong>Importar</strong> (junto a <strong>+ Nueva</strong>) y selecciona varios archivos <code>.txt</code>, <code>.lrc</code> o <code>.json</code> a la vez. Si nombras tus archivos con el formato <code>Artista - Nombre de la Canción.txt</code>, Freedom Studios creará automáticamente la carpeta del artista y auto-ordenará las estrofas al importarlas.
+            </p>
+          </article>
+
+          <!-- 06 -->
+          <article id="m-imagenes" class="chapter">
+            <span class="chapter-num">CAPÍTULO 06</span>
+            <h3>Imágenes, Flyers y Anuncios Pre-cargados</h3>
+            <p>
+              Para proyectar avisos de la iglesia, eventos o publicidad sin detener la música de fondo:
+            </p>
+            <ul>
+              <li>Abre <strong>IMÁGENES</strong> en la barra superior y pulsa <strong>+ Cargar Imágenes / Anuncios (PC)</strong> (permite seleccionar múltiples archivos <code>JPG, PNG, WEBP, BMP, GIF</code> a la vez).</li>
+              <li>Todas las imágenes quedan guardadas y pre-cargadas cada vez que abres la aplicación.</li>
+              <li>Haz clic en cualquier miniatura para proyectarla de inmediato en la TV HDMI (aparecerá marcada como <strong>EN VIVO</strong>). Usa <strong>Sin Imagen (Negro)</strong> para retirar el anuncio.</li>
+              <li>Configura el <strong>Ajuste</strong> (<em>Completo sin recortar</em> o <em>Llenar Pantalla</em>) y el temporizador <strong>Auto-Rotar</strong> (<em>Manual, 5s, 10s, 15s, 30s</em>) para pases automáticos antes del inicio del servicio.</li>
+              <li>Desde la pantalla principal de Decks también puedes abrir la pestaña <strong>Anuncios</strong> en el SideView inferior derecho para disparar cualquier anuncio con un solo clic.</li>
+            </ul>
+          </article>
+
+          <!-- 07 -->
+          <article id="m-nube" class="chapter">
+            <span class="chapter-num">CAPÍTULO 07</span>
+            <h3>Sincronización en Nube y Actualizaciones Automáticas</h3>
+            <p>
+              Freedom Studios se conecta automáticamente con <strong>Firebase Firestore</strong> para sincronizar las canciones que agregues o edites entre diferentes equipos, y con <strong>Backblaze B2</strong> para disponer de las colecciones de fondos HD en cualquier instalación nueva.
+            </p>
+            <div class="callout">
+              <strong>Actualizaciones automáticas:</strong> Al abrir el programa (o desde <em>Settings &rarr; Buscar Actualizaciones</em>), Freedom Studios verifica la última Release publicada en GitHub. Si existe una nueva versión, aparece el botón <strong>ACTUALIZAR</strong>: descarga el instalador oficial, actualiza silenciosamente y reinicia el programa conservando todas tus canciones, anuncios y ajustes.
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DESCARGA -->
+  <section id="descarga" class="band">
+    <div class="container">
+      <span class="eyebrow">04 / Descarga Oficial</span>
+      <h2 style="margin-bottom:36px">Instala Freedom Studios en Windows.</h2>
+
+      <div class="download-box">
+        <div>
+          <h3>Freedom Studios v1.0.0 — Instalador Windows x64</h3>
+          <p style="color:var(--muted);margin-top:8px">
+            Paquete completo y firmado con motor de audio nativo, salida HDMI por GPU, biblioteca de letras y colecciones de fondos HD listas para usar.
+          </p>
+          <div class="dl-specs">
+            <div>
+              <div class="meta-k">Archivo</div>
+              <div class="meta-v">FreedomStudios_Setup_v1.0.0.exe</div>
+            </div>
+            <div>
+              <div class="meta-k">Tamaño</div>
+              <div class="meta-v">28.78 MB</div>
+            </div>
+            <div>
+              <div class="meta-k">Sistema</div>
+              <div class="meta-v">Windows 10 / 11 (64 bits)</div>
+            </div>
+            <div>
+              <div class="meta-k">Firma Digital</div>
+              <div class="meta-v">SHA-256 &mdash; Freedom Labs</div>
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:12px">
+            <a href="https://github.com/ueservicesllc1-ops/freedomdj/releases/download/v1.0.0/FreedomStudios_Setup_v1.0.0.exe" class="btn btn-primary">Descargar Instalador (.exe)</a>
+            <a href="https://github.com/ueservicesllc1-ops/freedomdj/releases" target="_blank" rel="noopener" class="btn btn-ghost">Ver Historial en GitHub Releases</a>
+          </div>
+        </div>
+
+        <div class="dl-notes">
+          <h3>Incluido en v1.0.0</h3>
+          <ul>
+            <li>Motor de audio C++20 con soporte nativo WASAPI y ASIO.</li>
+            <li>Video GPU 60 FPS con ventana HDMI sin bordes y 7 transiciones.</li>
+            <li>Estudio de Letras con carpetas por artista, filtro ES/EN y Auto-Ordenar.</li>
+            <li>9 colecciones pre-cargadas con 180 fondos HD en Backblaze B2.</li>
+            <li>Módulo de Imágenes / Anuncios con auto-rotación y SideView rápido.</li>
+            <li>Sincronización Firestore y Auto-Actualizador integrado.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTACTO -->
+  <section id="contacto" class="band">
+    <div class="container">
+      <span class="eyebrow">05 / Contacto</span>
+      <h2 style="margin-bottom:40px">Soporte, licencias e implementación.</h2>
+
+      <div class="contact-grid">
+        <div class="contact-info">
+          <p style="color:var(--muted)">
+            Si necesitas soporte técnico para la cabina de tu iglesia, personalización institucional o reportar una mejora para futuras versiones de Freedom Studios, contáctanos directamente.
+          </p>
+          <div class="c-row">
+            <div class="meta-k">Desarrollador</div>
+            <div class="meta-v">Freedom Labs &copy; 2027</div>
+          </div>
+          <div class="c-row">
+            <div class="meta-k">Repositorio y Actualizaciones</div>
+            <div class="meta-v"><a href="https://github.com/ueservicesllc1-ops/freedomdj" target="_blank" rel="noopener">github.com/ueservicesllc1-ops/freedomdj</a></div>
+          </div>
+          <div class="c-row">
+            <div class="meta-k">Soporte Técnico</div>
+            <div class="meta-v"><a href="mailto:contacto@freedomlabs.org">contacto@freedomlabs.org</a></div>
+          </div>
+        </div>
+
+        <form class="contact-form" id="contactForm" novalidate>
+          <div class="field">
+            <label for="cName">Nombre</label>
+            <input type="text" id="cName" placeholder="Tu nombre completo" required>
+          </div>
+          <div class="field">
+            <label for="cOrg">Iglesia u Organización</label>
+            <input type="text" id="cOrg" placeholder="Ej. Iglesia Nuevo Nacimiento">
+          </div>
+          <div class="field">
+            <label for="cEmail">Correo Electrónico</label>
+            <input type="email" id="cEmail" placeholder="correo@ejemplo.com" required>
+          </div>
+          <div class="field">
+            <label for="cBody">Mensaje</label>
+            <textarea id="cBody" rows="4" placeholder="Cuéntanos cómo podemos ayudarte..." required></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Enviar Mensaje</button>
+          <div class="form-msg" id="formMsg"></div>
+        </form>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div>Freedom Studios &mdash; Desarrollado y licenciado por Freedom Labs &copy; 2027</div>
+    <div>Windows x64 &bull; v1.0.0</div>
+  </div>
+</footer>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Vista ampliada">
+  <img id="lightboxImg" src="" alt="">
+</div>
+
+<script src="site.js"></script>
+</body>
+</html>

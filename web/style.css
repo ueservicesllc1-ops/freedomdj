@@ -274,6 +274,26 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 .lyrics-tab-btn:hover, .lyrics-tab-btn.active { background: linear-gradient(180deg, #6e46ba, #4b2d86); color: #fff; }
 .images-tab-btn { background: linear-gradient(180deg, #166a5c, #0e4a40); color: #e2fff8; border-color: #2ba892; }
 .images-tab-btn:hover, .images-tab-btn.active { background: linear-gradient(180deg, #1d8c79, #136355); color: #fff; }
+.bible-tab-btn { background: linear-gradient(180deg, #1b5280, #113657); color: #e2f2ff; border-color: #3484c4; }
+.bible-tab-btn:hover, .bible-tab-btn.active { background: linear-gradient(180deg, #246ea8, #174b78); color: #fff; }
+.bib-book-list { flex: 1; overflow-y: auto; padding: 4px 6px; display: flex; flex-direction: column; gap: 2px; min-height: 150px; }
+.bib-book-item { padding: 5px 8px; border-radius: 3px; cursor: pointer; font-size: 11.5px; color: #cfd7e6; display: flex; justify-content: space-between; align-items: center; }
+.bib-book-item:hover { background: #242a35; }
+.bib-book-item.active { background: #223850; color: #fff; font-weight: 700; border-left: 3px solid #22b2ea; }
+.bib-chap-grid { max-height: 185px; overflow-y: auto; padding: 6px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; background: #11141a; flex-shrink: 0; }
+.bib-chap-btn { background: #1d222c; border: 1px solid #2d3442; color: #cbd3e0; border-radius: 3px; padding: 4px 0; font-size: 11px; font-weight: 700; cursor: pointer; text-align: center; }
+.bib-chap-btn:hover { background: #2a3140; color: #fff; }
+.bib-chap-btn.active { background: #18a8e0; color: #081018; border-color: #6bdcff; }
+.bib-verse-list { flex: 1; overflow-y: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; background: #0e1015; }
+.bib-verse-row { display: grid; grid-template-columns: 1fr; gap: 12px; padding: 10px 12px; background: #171b22; border: 1.5px solid #282e3a; border-radius: 6px; cursor: pointer; transition: border-color 0.12s, background 0.12s; }
+.bib-verse-row.parallel { grid-template-columns: 1fr 1fr; }
+.bib-verse-row:hover { border-color: #50607a; background: #1e232d; }
+.bib-verse-row.live { border-color: #ff4455; box-shadow: 0 0 12px rgba(255,68,85,0.4); background: #231920; }
+.bib-vcol { display: flex; flex-direction: column; gap: 3px; }
+.bib-vcol.v2 { border-left: 1px solid #2d3442; padding-left: 12px; }
+.bib-vnum { font-size: 10.5px; font-weight: 800; color: #48d0ff; letter-spacing: 0.4px; }
+.bib-vcol.v2 .bib-vnum { color: #fcd34d; }
+.bib-vtxt { font-size: 13px; color: #e8eef8; line-height: 1.45; }
 .img-toolbar { height: 44px; background: #181b22; border-bottom: 1px solid #0c0e12; display: flex; align-items: center; gap: 12px; padding: 0 14px; flex-shrink: 0; }
 .img-tb-group { display: flex; align-items: center; gap: 6px; }
 .img-gallery-grid { flex: 1; overflow-y: auto; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; align-content: start; background: #101217; }

@@ -42,6 +42,7 @@ Source: "..\dist\freedomdj_pro.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\web\*"; DestDir: "{app}\web"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\dist\backgrounds\*"; DestDir: "{app}\backgrounds"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\bibles\*"; DestDir: "{app}\bibles"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\dist\seed\*"; DestDir: "{app}\seed"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]

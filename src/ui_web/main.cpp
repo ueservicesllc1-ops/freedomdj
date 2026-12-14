@@ -651,6 +651,11 @@ struct Host {
         monsJ.push_back("Auto (HDMI / 2nd Monitor)");
         for (const auto& mi : enumerateMonitors()) monsJ.push_back(mi.label);
 
+        std::error_code bibEc;
+        std::string biblesDir = std::filesystem::exists(exeDir / "bibles", bibEc)
+            ? pathToUtf8(exeDir / "bibles")
+            : "d:/freedomdj/bibles";
+
         postJson({
             {"type", "init"},
             {"mediaBase", server.baseUrl()},
@@ -662,6 +667,7 @@ struct Host {
             {"monitors", monsJ},
             {"appVersion", fdj_updater::kAppVersion},
             {"songsFile", dataFile("freedomdj_songs.json")},
+            {"biblesDir", biblesDir},
             {"images", loadImagesDb()},
             {"bgCollections", loadBgCollectionsDb()},
             {"samplerPads", pads}

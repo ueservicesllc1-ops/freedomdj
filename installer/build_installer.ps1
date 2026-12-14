@@ -19,6 +19,8 @@ if (Test-Path "$dist\web") { Remove-Item "$dist\web" -Recurse -Force }
 Copy-Item "$root\web" "$dist\web" -Recurse -Force
 if (Test-Path "$dist\backgrounds") { Remove-Item "$dist\backgrounds" -Recurse -Force }
 Copy-Item "$root\backgrounds" "$dist\backgrounds" -Recurse -Force
+if (Test-Path "$dist\bibles") { Remove-Item "$dist\bibles" -Recurse -Force }
+if (Test-Path "$root\bibles") { Copy-Item "$root\bibles" "$dist\bibles" -Recurse -Force }
 
 Copy-Item "$root\freedomdj_songs.json" "$seed\freedomdj_songs.json" -Force
 # Rewrite background collection paths to portable relative paths (backgrounds\...)

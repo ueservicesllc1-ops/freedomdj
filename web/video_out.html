@@ -23,6 +23,10 @@
   #lyricsText.enter-slide { opacity: 0; transform: translateY(36px); }
   #lyricsText.enter-zoom { opacity: 0; transform: scale(0.86); }
   #lyricsText.enter-blur { opacity: 0; filter: blur(14px); }
+  #ref1 { margin-top: 1.4vh; font-size: 2.1vw; font-weight: 700; letter-spacing: 0.06em; color: #7dd3fc; text-shadow: 0 2px 10px rgba(0,0,0,0.95); display: none; }
+  #parallelWrap { margin-top: 2.6vh; padding-top: 2.4vh; border-top: 2px solid rgba(255,255,255,0.28); display: none; flex-direction: column; align-items: center; max-width: 90vw; }
+  #parallelText { text-align: center; font-weight: 700; line-height: 1.24; white-space: pre-wrap; color: #e2e8f0; text-shadow: 0 4px 18px rgba(0,0,0,0.92), 0 1px 4px rgba(0,0,0,0.95); -webkit-text-stroke: 1px rgba(0,0,0,0.6); }
+  #ref2 { margin-top: 1vh; font-size: 1.9vw; font-weight: 700; letter-spacing: 0.06em; color: #fcd34d; text-shadow: 0 2px 10px rgba(0,0,0,0.95); }
   #blackout { position: fixed; inset: 0; background: #000; opacity: 0; transition: opacity 0.35s ease; pointer-events: none; z-index: 30; }
   #blackout.on { opacity: 1; }
 </style>
@@ -38,7 +42,14 @@
 </div>
 <div id="imgStage"><img id="slideImg" alt=""></div>
 <div id="scrim"></div>
-<div id="lyricsWrap"><div id="lyricsText"></div></div>
+<div id="lyricsWrap">
+  <div id="lyricsText"></div>
+  <div id="ref1"></div>
+  <div id="parallelWrap">
+    <div id="parallelText"></div>
+    <div id="ref2"></div>
+  </div>
+</div>
 <div id="blackout"></div>
 <script>
 (() => {
@@ -47,6 +58,7 @@
   const djStage = document.getElementById("djStage"), scrim = document.getElementById("scrim");
   const imgStage = document.getElementById("imgStage"), slideImg = document.getElementById("slideImg");
   const lyricsWrap = document.getElementById("lyricsWrap"), lyricsText = document.getElementById("lyricsText");
+  const ref1El = document.getElementById("ref1"), parWrap = document.getElementById("parallelWrap"), parText = document.getElementById("parallelText"), ref2El = document.getElementById("ref2");
 
   const st = {
     mediaBase: window.location.origin,
@@ -145,13 +157,33 @@
       scrim.style.opacity = (L.mode === "overlay" && L.text) ? String((L.scrim ?? 0.35) * 0.65) : "0";
     }
 
-    // Typography & positioning
+    // Typography & positioning (auto-scale slightly for long Bible verses or Parallel dual-version mode!)
+    const hasPar = !!(L.text2 && L.text2.trim());
+    let baseSize = L.size || 5.2;
+    const totalLen = (L.text || "").length + (L.text2 || "").length;
+    if (hasPar) baseSize = Math.min(baseSize, totalLen > 320 ? 2.5 : (totalLen > 180 ? 3.1 : 3.6));
+    else if (L.ref1 && (L.text || "").length > 180) baseSize = Math.min(baseSize, (L.text || "").length > 320 ? 3.0 : 3.8);
+
     lyricsWrap.style.display = showLyricsLayer ? "flex" : "none";
     lyricsWrap.classList.toggle("pos-bottom", L.pos === "bottom");
     lyricsText.style.fontFamily = `"${L.font || "Segoe UI"}", sans-serif`;
-    lyricsText.style.fontSize = `${L.size || 5.2}vw`;
+    lyricsText.style.fontSize = `${baseSize}vw`;
     lyricsText.style.color = L.color || "#ffffff";
     lyricsText.style.textTransform = L.upper ? "uppercase" : "none";
+
+    // Optional Bible citation & Parallel 2nd version
+    if (L.ref1 && L.text) { ref1El.textContent = L.ref1; ref1El.style.display = "block"; }
+    else { ref1El.style.display = "none"; }
+    if (hasPar && L.text) {
+      parText.style.fontFamily = lyricsText.style.fontFamily;
+      parText.style.fontSize = `${Math.max(2.0, baseSize * 0.9)}vw`;
+      parText.style.textTransform = L.upper ? "uppercase" : "none";
+      parText.textContent = L.text2;
+      ref2El.textContent = L.ref2 || "";
+      parWrap.style.display = "flex";
+    } else {
+      parWrap.style.display = "none";
+    }
 
     // Animate slide change
     const nextTxt = L.text || "";

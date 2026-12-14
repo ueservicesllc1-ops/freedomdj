@@ -517,17 +517,20 @@
   document.getElementById("btnHdmiOut").addEventListener("click", toggleHdmi);
   document.getElementById("lsHdmiBtn").addEventListener("click", toggleHdmi);
   document.getElementById("imgHdmiBtn").addEventListener("click", toggleHdmi);
+  document.getElementById("bibHdmiBtn").addEventListener("click", toggleHdmi);
   document.getElementById("vidStage").addEventListener("click", toggleHdmi);
   const toggleBlackout = () => {
     blackoutOn = !blackoutOn;
     document.getElementById("btnBlackout").classList.toggle("active-red", blackoutOn);
     document.getElementById("lsBlackout").classList.toggle("active-red", blackoutOn);
     document.getElementById("imgBlackoutBtn").classList.toggle("active-red", blackoutOn);
+    document.getElementById("bibBlackoutBtn").classList.toggle("active-red", blackoutOn);
     post({ cmd: "blackout", on: blackoutOn });
   };
   document.getElementById("btnBlackout").addEventListener("click", toggleBlackout);
   document.getElementById("lsBlackout").addEventListener("click", toggleBlackout);
   document.getElementById("imgBlackoutBtn").addEventListener("click", toggleBlackout);
+  document.getElementById("bibBlackoutBtn").addEventListener("click", toggleBlackout);
   document.getElementById("monitorSel").addEventListener("change", (e) => {
     if (hdmiOpen) post({ cmd: "toggleVideoOut", open: true, monitor: parseInt(e.target.value, 10) - 1 });
   });
@@ -547,7 +550,10 @@
     pos: "center",
     anim: "fade",
     imgPath: "",
-    imgFit: "contain"
+    imgFit: "contain",
+    ref1: "",
+    text2: "",
+    ref2: ""
   };
   let songsDb = [], activeSongId = null, activeArtist = "__ALL__", activeLang = "es", activeSlideIdx = -1, editingSongId = null;
   let imagesDb = [], activeImgId = null, imgAutoTimer = null;
@@ -645,31 +651,35 @@
 
   const lsStudio = document.getElementById("lyricsStudio");
   const imgStudio = document.getElementById("imagesStudio");
+  const bibStudio = document.getElementById("bibleStudio");
+  function closeAllStudios() {
+    lsStudio.classList.add("hidden"); document.getElementById("btnLyricsStudio").classList.remove("active");
+    imgStudio.classList.add("hidden"); document.getElementById("btnImagesStudio").classList.remove("active");
+    bibStudio.classList.add("hidden"); document.getElementById("btnBibleStudio").classList.remove("active");
+  }
   function openImagesStudio() {
-    lsStudio.classList.add("hidden");
-    document.getElementById("btnLyricsStudio").classList.remove("active");
+    closeAllStudios();
     imgStudio.classList.remove("hidden");
     document.getElementById("btnImagesStudio").classList.add("active");
     renderImagesGallery();
   }
   document.getElementById("btnLyricsStudio").onclick = () => {
-    imgStudio.classList.add("hidden");
-    document.getElementById("btnImagesStudio").classList.remove("active");
-    lsStudio.classList.toggle("hidden");
-    document.getElementById("btnLyricsStudio").classList.toggle("active", !lsStudio.classList.contains("hidden"));
+    const wasHidden = lsStudio.classList.contains("hidden");
+    closeAllStudios();
+    if (wasHidden) { lsStudio.classList.remove("hidden"); document.getElementById("btnLyricsStudio").classList.add("active"); }
   };
-  document.getElementById("closeLyricsStudio").onclick = () => {
-    lsStudio.classList.add("hidden");
-    document.getElementById("btnLyricsStudio").classList.remove("active");
-  };
+  document.getElementById("closeLyricsStudio").onclick = closeAllStudios;
   document.getElementById("btnImagesStudio").onclick = () => {
     if (imgStudio.classList.contains("hidden")) openImagesStudio();
-    else { imgStudio.classList.add("hidden"); document.getElementById("btnImagesStudio").classList.remove("active"); }
+    else closeAllStudios();
   };
-  document.getElementById("closeImagesStudio").onclick = () => {
-    imgStudio.classList.add("hidden");
-    document.getElementById("btnImagesStudio").classList.remove("active");
+  document.getElementById("closeImagesStudio").onclick = closeAllStudios;
+  document.getElementById("btnBibleStudio").onclick = () => {
+    const wasHidden = bibStudio.classList.contains("hidden");
+    closeAllStudios();
+    if (wasHidden) { bibStudio.classList.remove("hidden"); document.getElementById("btnBibleStudio").classList.add("active"); ensureBiblesLoaded(); }
   };
+  document.getElementById("closeBibleStudio").onclick = closeAllStudios;
 
   function renderImagesGallery() {
     const grid = document.getElementById("imgGalleryGrid");
@@ -832,6 +842,7 @@
     noneSlide.onclick = () => {
       activeSlideIdx = -1;
       lyricsState.text = "";
+      lyricsState.ref1 = ""; lyricsState.text2 = ""; lyricsState.ref2 = "";
       if (lyricsState.mode !== "overlay") lyricsState.mode = "lyrics";
       pushLyricsState();
       renderSlides();
@@ -853,7 +864,8 @@
       card.onclick = () => {
         activeSlideIdx = i;
         lyricsState.text = sl.body;
-        if (lyricsState.mode === "dj") lyricsState.mode = "lyrics"; // auto-switch TV to Lyrics when clicking a slide!
+        lyricsState.ref1 = ""; lyricsState.text2 = ""; lyricsState.ref2 = "";
+        if (lyricsState.mode === "dj" || lyricsState.mode === "image") lyricsState.mode = "lyrics";
         pushLyricsState();
         renderSlides();
       };
@@ -865,6 +877,257 @@
   document.getElementById("songSearch").oninput = () => {
     clearTimeout(songSearchTimer);
     songSearchTimer = setTimeout(() => { renderArtistFolders(); renderSongList(); }, 90);
+  };
+
+  // ---- Parallel Bibles Studio (Multi-Version & Multi-Language) ----
+  let biblesDir = "", bibleManifest = [], bibleCache = {};
+  let bibV1 = "", bibV2 = "", bibBookIdx = 42, bibChapIdx = 2, bibLiveVerse = -1, bibTestament = "all"; // default Juan 3
+
+  function stripAccents(s) {
+    return (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  }
+
+  async function loadBibleVersion(id) {
+    if (!id) return null;
+    if (bibleCache[id]) return bibleCache[id];
+    const meta = bibleManifest.find((x) => x.id === id);
+    if (!meta || !biblesDir) return null;
+    try {
+      const r = await fetch(`${state.mediaBase}/media?p=${encodeURIComponent(biblesDir + "/" + meta.file)}`);
+      if (!r.ok) return null;
+      const data = await r.json();
+      if (Array.isArray(data)) { bibleCache[id] = data; return data; }
+    } catch {}
+    return null;
+  }
+
+  async function ensureBiblesLoaded() {
+    if (!biblesDir) return;
+    if (!bibleManifest.length) {
+      try {
+        const r = await fetch(`${state.mediaBase}/media?p=${encodeURIComponent(biblesDir + "/manifest.json")}`);
+        if (r.ok) bibleManifest = await r.json();
+      } catch {}
+      const sel1 = document.getElementById("bibVer1");
+      const sel2 = document.getElementById("bibVer2");
+      sel1.innerHTML = bibleManifest.map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+      sel2.innerHTML = `<option value="">Desactivada (1 columna)</option>` +
+        bibleManifest.map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+      bibV1 = (bibleManifest.find((b) => b.id === "es_rv1909") || bibleManifest[0] || {}).id || "";
+      bibV2 = (bibleManifest.find((b) => b.id === "en_kjv") || bibleManifest[1] || {}).id || "";
+      sel1.value = bibV1;
+      sel2.value = bibV2;
+    }
+    document.getElementById("bibActiveHdr").textContent = "Cargando versión...";
+    await Promise.all([loadBibleVersion(bibV1), bibV2 ? loadBibleVersion(bibV2) : Promise.resolve()]);
+    renderBibleBooks();
+    renderBibleChapters();
+    renderBibleVerses();
+  }
+
+  function renderBibleBooks() {
+    const list = document.getElementById("bibBookList");
+    const b1 = bibleCache[bibV1];
+    if (!list || !b1) return;
+    list.innerHTML = "";
+    b1.forEach((bk, i) => {
+      if (bibTestament === "ot" && i >= 39) return;
+      if (bibTestament === "nt" && i < 39) return;
+      const el = document.createElement("div");
+      el.className = "bib-book-item" + (i === bibBookIdx ? " active" : "");
+      el.innerHTML = `<span>${bk.name}</span><span style="font-size:10px;color:#7e889a">${bk.chapters.length}</span>`;
+      el.onclick = () => {
+        bibBookIdx = i; bibChapIdx = 0; bibLiveVerse = -1;
+        document.getElementById("bibSearch").value = "";
+        renderBibleBooks(); renderBibleChapters(); renderBibleVerses();
+      };
+      list.appendChild(el);
+    });
+  }
+
+  function renderBibleChapters() {
+    const grid = document.getElementById("bibChapGrid");
+    const b1 = bibleCache[bibV1];
+    if (!grid || !b1 || !b1[bibBookIdx]) return;
+    const bk = b1[bibBookIdx];
+    document.getElementById("bibChapHdr").textContent = `CAPÍTULOS — ${bk.name.toUpperCase()} (${bk.chapters.length})`;
+    grid.innerHTML = "";
+    for (let c = 0; c < bk.chapters.length; c++) {
+      const btn = document.createElement("button");
+      btn.className = "bib-chap-btn" + (c === bibChapIdx ? " active" : "");
+      btn.textContent = String(c + 1);
+      btn.onclick = () => { bibChapIdx = c; bibLiveVerse = -1; renderBibleChapters(); renderBibleVerses(); };
+      grid.appendChild(btn);
+    }
+  }
+
+  function projectBibleVerse(bookIdx, chapIdx, verseIdx) {
+    const b1 = bibleCache[bibV1];
+    if (!b1 || !b1[bookIdx] || !b1[bookIdx].chapters[chapIdx]) return;
+    const v1Txt = b1[bookIdx].chapters[chapIdx][verseIdx];
+    if (!v1Txt) return;
+    const m1 = bibleManifest.find((x) => x.id === bibV1) || { short: bibV1 };
+    const ref1 = `${b1[bookIdx].name} ${chapIdx + 1}:${verseIdx + 1} (${m1.short || m1.lang})`;
+
+    const projPar = document.getElementById("bibProjPar").checked && !!bibV2 && bibleCache[bibV2];
+    let v2Txt = "", ref2 = "";
+    if (projPar) {
+      const b2 = bibleCache[bibV2];
+      const bk2 = b2[bookIdx];
+      if (bk2 && bk2.chapters[chapIdx] && bk2.chapters[chapIdx][verseIdx]) {
+        const m2 = bibleManifest.find((x) => x.id === bibV2) || { short: bibV2 };
+        v2Txt = bk2.chapters[chapIdx][verseIdx];
+        ref2 = `${bk2.name} ${chapIdx + 1}:${verseIdx + 1} (${m2.short || m2.lang})`;
+      }
+    }
+
+    bibBookIdx = bookIdx; bibChapIdx = chapIdx; bibLiveVerse = verseIdx;
+    lyricsState.text = v1Txt;
+    lyricsState.ref1 = ref1;
+    lyricsState.text2 = v2Txt;
+    lyricsState.ref2 = ref2;
+    if (lyricsState.mode !== "overlay") lyricsState.mode = "lyrics";
+    document.getElementById("bibLiveRef").textContent = `EN VIVO: ${ref1}` + (ref2 ? `  |  ${ref2}` : "");
+    pushLyricsState();
+    renderBibleVerses(true);
+  }
+
+  function renderBibleVerses(keepScroll) {
+    const wrap = document.getElementById("bibVerseList");
+    const hdr = document.getElementById("bibActiveHdr");
+    const b1 = bibleCache[bibV1];
+    const b2 = bibV2 ? bibleCache[bibV2] : null;
+    if (!wrap || !b1) return;
+    const q = (document.getElementById("bibSearch").value || "").trim();
+    const prevScroll = wrap.scrollTop;
+
+    // 1. Check if search query is a Bible reference (e.g. "Juan 3:16", "Salmo 23", "1 Cor 13:4")
+    if (q) {
+      const mRef = q.match(/^([1-3]?\s*[a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+(?:\s+[a-zA-Záéíóúüñ]+)?)\s+(\d+)(?::(\d+))?$/);
+      if (mRef) {
+        const bq = stripAccents(mRef[1].trim());
+        const foundBook = b1.findIndex((bk) => stripAccents(bk.name).startsWith(bq) || stripAccents(bk.name).includes(bq));
+        if (foundBook >= 0) {
+          const ch = Math.max(0, Math.min(b1[foundBook].chapters.length - 1, parseInt(mRef[2], 10) - 1));
+          bibBookIdx = foundBook; bibChapIdx = ch;
+          renderBibleBooks(); renderBibleChapters();
+          if (mRef[3]) {
+            const vIdx = Math.max(0, Math.min(b1[foundBook].chapters[ch].length - 1, parseInt(mRef[3], 10) - 1));
+            bibLiveVerse = vIdx;
+          }
+          // Render chapter below
+        }
+      } else if (q.length >= 3) {
+        // Full-Bible keyword search across all 31,102 verses!
+        const nq = stripAccents(q);
+        const m1 = bibleManifest.find((x) => x.id === bibV1) || { short: bibV1 };
+        const m2 = bibV2 ? (bibleManifest.find((x) => x.id === bibV2) || { short: bibV2 }) : null;
+        const hits = [];
+        for (let bi = 0; bi < b1.length && hits.length < 80; bi++) {
+          const bk = b1[bi];
+          for (let ci = 0; ci < bk.chapters.length && hits.length < 80; ci++) {
+            const ch = bk.chapters[ci];
+            for (let vi = 0; vi < ch.length && hits.length < 80; vi++) {
+              if (stripAccents(ch[vi]).includes(nq)) hits.push({ bi, ci, vi, txt: ch[vi] });
+            }
+          }
+        }
+        hdr.textContent = `Búsqueda "${q}" — ${hits.length}${hits.length === 80 ? "+" : ""} versículos (${m1.short})`;
+        wrap.innerHTML = "";
+        const frag = document.createDocumentFragment();
+        hits.forEach((h) => {
+          const row = document.createElement("div");
+          row.className = "bib-verse-row" + (b2 ? " parallel" : "");
+          const refA = `${b1[h.bi].name} ${h.ci + 1}:${h.vi + 1} (${m1.short})`;
+          let html = `<div class="bib-vcol"><div class="bib-vnum">${refA}</div><div class="bib-vtxt">${h.txt}</div></div>`;
+          if (b2 && b2[h.bi] && b2[h.bi].chapters[h.ci] && b2[h.bi].chapters[h.ci][h.vi]) {
+            const refB = `${b2[h.bi].name} ${h.ci + 1}:${h.vi + 1} (${m2.short})`;
+            html += `<div class="bib-vcol v2"><div class="bib-vnum">${refB}</div><div class="bib-vtxt">${b2[h.bi].chapters[h.ci][h.vi]}</div></div>`;
+          }
+          row.innerHTML = html;
+          row.onclick = () => projectBibleVerse(h.bi, h.ci, h.vi);
+          frag.appendChild(row);
+        });
+        wrap.appendChild(frag);
+        return;
+      }
+    }
+
+    // 2. Render current Chapter verses (1-col or Parallel 2-col)
+    const bk1 = b1[bibBookIdx];
+    if (!bk1 || !bk1.chapters[bibChapIdx]) return;
+    const m1 = bibleManifest.find((x) => x.id === bibV1) || { short: bibV1 };
+    const m2 = bibV2 ? (bibleManifest.find((x) => x.id === bibV2) || { short: bibV2 }) : null;
+    const ch1 = bk1.chapters[bibChapIdx];
+    const ch2 = (b2 && b2[bibBookIdx] && b2[bibBookIdx].chapters[bibChapIdx]) ? b2[bibBookIdx].chapters[bibChapIdx] : null;
+    hdr.textContent = `${bk1.name} ${bibChapIdx + 1} — ${m1.short}` + (m2 ? `  |  ${m2.short} (Paralelo)` : "");
+
+    wrap.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    ch1.forEach((vTxt, vi) => {
+      const row = document.createElement("div");
+      row.className = "bib-verse-row" + (ch2 ? " parallel" : "") + (vi === bibLiveVerse ? " live" : "");
+      let html = `<div class="bib-vcol"><div class="bib-vnum">${bk1.name} ${bibChapIdx + 1}:${vi + 1} &bull; ${m1.short}</div><div class="bib-vtxt">${vTxt}</div></div>`;
+      if (ch2) {
+        const bk2Name = b2[bibBookIdx].name;
+        html += `<div class="bib-vcol v2"><div class="bib-vnum">${bk2Name} ${bibChapIdx + 1}:${vi + 1} &bull; ${m2.short}</div><div class="bib-vtxt">${ch2[vi] || ""}</div></div>`;
+      }
+      row.innerHTML = html;
+      row.onclick = () => projectBibleVerse(bibBookIdx, bibChapIdx, vi);
+      frag.appendChild(row);
+    });
+    wrap.appendChild(frag);
+    if (keepScroll) wrap.scrollTop = prevScroll;
+    else {
+      const liveEl = wrap.querySelector(".bib-verse-row.live");
+      if (liveEl) liveEl.scrollIntoView({ block: "center" });
+    }
+  }
+
+  document.getElementById("bibVer1").onchange = async (e) => {
+    bibV1 = e.target.value;
+    await loadBibleVersion(bibV1);
+    renderBibleBooks(); renderBibleChapters(); renderBibleVerses();
+  };
+  document.getElementById("bibVer2").onchange = async (e) => {
+    bibV2 = e.target.value;
+    if (bibV2) await loadBibleVersion(bibV2);
+    renderBibleVerses(true);
+  };
+  document.getElementById("bibProjPar").onchange = () => {
+    if (bibLiveVerse >= 0) projectBibleVerse(bibBookIdx, bibChapIdx, bibLiveVerse);
+  };
+  document.getElementById("bibClearBtn").onclick = () => {
+    bibLiveVerse = -1;
+    lyricsState.text = ""; lyricsState.ref1 = ""; lyricsState.text2 = ""; lyricsState.ref2 = "";
+    document.getElementById("bibLiveRef").textContent = "";
+    pushLyricsState();
+    renderBibleVerses(true);
+  };
+  document.getElementById("bibPrevVerse").onclick = () => {
+    const b1 = bibleCache[bibV1];
+    if (!b1 || !b1[bibBookIdx]) return;
+    const nextV = bibLiveVerse <= 0 ? 0 : bibLiveVerse - 1;
+    projectBibleVerse(bibBookIdx, bibChapIdx, nextV);
+  };
+  document.getElementById("bibNextVerse").onclick = () => {
+    const b1 = bibleCache[bibV1];
+    if (!b1 || !b1[bibBookIdx]) return;
+    const ch = b1[bibBookIdx].chapters[bibChapIdx] || [];
+    const nextV = bibLiveVerse < 0 ? 0 : Math.min(ch.length - 1, bibLiveVerse + 1);
+    projectBibleVerse(bibBookIdx, bibChapIdx, nextV);
+  };
+  document.querySelectorAll("[data-testament]").forEach((btn) => {
+    btn.onclick = () => {
+      bibTestament = btn.dataset.testament;
+      document.querySelectorAll("[data-testament]").forEach((x) => x.classList.toggle("active-cyan", x.dataset.testament === bibTestament));
+      renderBibleBooks();
+    };
+  });
+  let bibSearchTimer = null;
+  document.getElementById("bibSearch").oninput = () => {
+    clearTimeout(bibSearchTimer);
+    bibSearchTimer = setTimeout(() => renderBibleVerses(), 140);
   };
 
   // Song Editor Modal
@@ -1603,6 +1866,7 @@
         msel.innerHTML = (m.monitors || ["Auto (HDMI / 2nd Monitor)"]).map((n, i) => `<option value="${i}">${n}</option>`).join("");
         imagesDb = m.images || [];
         bgCollections = m.bgCollections || [];
+        biblesDir = m.biblesDir || "";
         if (bgCollections.length && !activeBgColId) activeBgColId = bgCollections[0].id;
         renderImagesGallery(); renderBgCollections(); renderBgBinGrid(); pushLyricsState();
         if (m.songsFile) {
@@ -1657,7 +1921,7 @@
         }
       } else if (m.type === "videoOutState") {
         hdmiOpen = !!m.open;
-        for (const id of ["btnHdmiOut", "lsHdmiBtn", "imgHdmiBtn"]) {
+        for (const id of ["btnHdmiOut", "lsHdmiBtn", "imgHdmiBtn", "bibHdmiBtn"]) {
           const b = document.getElementById(id);
           if (b) { b.classList.toggle("active-cyan", hdmiOpen); b.textContent = hdmiOpen ? "HDMI ON" : (id === "btnHdmiOut" ? "HDMI" : "HDMI TV"); }
         }
@@ -1800,7 +2064,11 @@
   // System clock + keyboard shortcuts
   setInterval(() => { document.getElementById("sysClock").textContent = new Date().toTimeString().slice(0, 8); }, 1000);
   window.addEventListener("keydown", (e) => {
-    if (document.activeElement.tagName === "INPUT") return;
+    if (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA") return;
+    if (!bibStudio.classList.contains("hidden")) {
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); document.getElementById("bibNextVerse").click(); return; }
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); document.getElementById("bibPrevVerse").click(); return; }
+    }
     if (e.key === "1") post({ cmd: "togglePlay", deck: 0 });
     else if (e.key === "2") post({ cmd: "cue", deck: 0 });
     else if (e.key === "q" || e.key === "Q") post({ cmd: "sync", deck: 0 });

@@ -24,6 +24,7 @@
       <button class="tb-pill" id="btnSandbox">SANDBOX</button>
       <button class="tb-pill" id="btnRec">REC</button>
       <button class="tb-pill lyrics-tab-btn" id="btnLyricsStudio">LETRAS / CULTO</button>
+      <button class="tb-pill bible-tab-btn" id="btnBibleStudio">BIBLIAS</button>
       <button class="tb-pill images-tab-btn" id="btnImagesStudio">IM&Aacute;GENES</button>
       <button class="tb-pill active hidden" id="btnUpdatePill" title="Nueva actualización disponible en GitHub">&#8635; ACTUALIZAR</button>
     </div>
@@ -527,6 +528,67 @@
       </div>
       <div id="bgColList" class="bg-col-list"></div>
     </aside>
+  </div>
+</div>
+
+<!-- PARALLEL BIBLES STUDIO (Multi-version & Multi-language) -->
+<div id="bibleStudio" class="lyrics-studio hidden">
+  <div class="ls-bar">
+    <div class="ls-bar-left">
+      <strong style="color:#fff;letter-spacing:1px">BIBLIAS PARALELAS</strong>
+      <span class="ls-sep">|</span>
+      <span style="font-size:11px;color:#8b94a3">SALIDA HDMI:</span>
+      <button class="hw-btn sm" data-lmode="dj">DJ VIDEO</button>
+      <button class="hw-btn sm" data-lmode="lyrics">BIBLIA</button>
+      <button class="hw-btn sm" data-lmode="overlay">BIBLIA + DJ</button>
+      <button class="hw-btn sm" id="bibClearBtn">SIN VERS&Iacute;CULO</button>
+      <button class="hw-btn sm" id="bibBlackoutBtn">BLACKOUT</button>
+    </div>
+    <div class="ls-bar-right">
+      <button class="hw-btn sm" id="bibHdmiBtn">HDMI TV</button>
+      <button class="hw-btn sm cyan-btn" id="closeBibleStudio">VOLVER A DECKS</button>
+    </div>
+  </div>
+
+  <div class="img-toolbar">
+    <div class="img-tb-group">
+      <span class="tb-lbl">Versi&oacute;n 1:</span>
+      <select id="bibVer1" class="dark-sel"></select>
+    </div>
+    <div class="img-tb-group">
+      <span class="tb-lbl">Paralela (Versi&oacute;n 2):</span>
+      <select id="bibVer2" class="dark-sel"><option value="">Desactivada (1 columna)</option></select>
+    </div>
+    <label class="chk" style="margin:0"><input type="checkbox" id="bibProjPar" checked> Proyectar ambas en TV</label>
+    <div class="img-tb-group" style="margin-left:auto">
+      <button class="hw-btn sm" id="bibPrevVerse">&lsaquo; Vers&iacute;culo Anterior</button>
+      <button class="hw-btn sm cyan-btn" id="bibNextVerse">Siguiente Vers&iacute;culo &rsaquo;</button>
+    </div>
+  </div>
+
+  <div class="ls-body">
+    <aside class="ls-col ls-songs" style="width:295px">
+      <div class="ls-col-hdr"><span>LIBROS Y B&Uacute;SQUEDA</span></div>
+      <div style="padding:6px;display:flex;flex-direction:column;gap:5px">
+        <input type="text" id="bibSearch" class="ls-input" placeholder="Ej: Juan 3:16, Salmo 23 o palabra...">
+        <div class="lang-filter-row">
+          <button class="hw-btn sm active-cyan" data-testament="all">Todos (66)</button>
+          <button class="hw-btn sm" data-testament="ot">Antiguo T.</button>
+          <button class="hw-btn sm" data-testament="nt">Nuevo T.</button>
+        </div>
+      </div>
+      <div id="bibBookList" class="bib-book-list"></div>
+      <div class="ls-artist-hdr" id="bibChapHdr">CAP&Iacute;TULOS</div>
+      <div id="bibChapGrid" class="bib-chap-grid"></div>
+    </aside>
+
+    <section class="ls-col ls-slides">
+      <div class="ls-col-hdr">
+        <span id="bibActiveHdr">Cargando Biblias...</span>
+        <span class="tb-meta" id="bibLiveRef"></span>
+      </div>
+      <div id="bibVerseList" class="bib-verse-list"></div>
+    </section>
   </div>
 </div>
 

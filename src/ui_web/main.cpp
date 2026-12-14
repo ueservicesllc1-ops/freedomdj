@@ -227,6 +227,7 @@ struct Host {
                 }
                 RECT crc{}; GetClientRect(videoHwnd, &crc);
                 videoController->put_Bounds(crc);
+                videoController->put_IsVisible(videoOutVisible ? TRUE : FALSE);
                 EventRegistrationToken tok{};
                 auto* mh = makeCallback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
                     [this](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
@@ -252,6 +253,7 @@ struct Host {
         if (monitorOverride != -2) selectedMonitor = monitorOverride;
         if (!open) {
             videoOutVisible = false;
+            if (videoController) videoController->put_IsVisible(FALSE);
             if (videoHwnd) ShowWindow(videoHwnd, SW_HIDE);
             postJson({{"type", "videoOutState"}, {"open", false}});
             return;
@@ -281,15 +283,16 @@ struct Host {
             SetWindowLongW(videoHwnd, GWL_EXSTYLE, useFullscreenOnHdmi ? WS_EX_TOPMOST : 0);
             SetWindowPos(videoHwnd, useFullscreenOnHdmi ? HWND_TOPMOST : HWND_NOTOPMOST,
                          rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            ShowWindow(videoHwnd, SW_SHOW);
             if (videoController) {
                 RECT crc{}; GetClientRect(videoHwnd, &crc);
                 videoController->put_Bounds(crc);
+                videoController->put_IsVisible(TRUE);
             }
-            ShowWindow(videoHwnd, SW_SHOW);
         }
 
         videoOutVisible = true;
-        sendVideoInit();
+        postVideoJson({{"type", "videoCtrl"}, {"xf", curXf}, {"transition", curTransition}, {"blackout", curBlackout}});
         std::string monLabel = (targetIdx >= 0 && useFullscreenOnHdmi) ? mons[targetIdx].label : "Windowed Preview (No 2nd HDMI detected)";
         postJson({{"type", "videoOutState"}, {"open", true}, {"monitor", monLabel}});
     }

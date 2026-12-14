@@ -348,8 +348,11 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 .slide-card.live { border-color: #ff4455; box-shadow: 0 0 14px rgba(255,68,85,0.45); }
 .slide-hdr { padding: 4px 8px; font-size: 10px; font-weight: 800; letter-spacing: 0.5px; color: #fff; background: #1b6ca8; }
 .slide-hdr.tag-coro { background: #c43c2b; }
+.slide-hdr.tag-precoro { background: #0f7a85; }
 .slide-hdr.tag-puente { background: #6b3fa0; }
+.slide-hdr.tag-final { background: #9c6d14; }
 .slide-hdr.tag-none { background: #262a33; color: #b5bfd0; }
+.ed-tag-bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 4px; }
 .none-icon-box { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; background: #07080b; color: #8c95a6; padding: 8px; }
 .none-icon-box svg { width: 32px; height: 32px; opacity: 0.85; }
 .none-icon-box span { font-size: 11px; font-weight: 700; letter-spacing: 0.4px; }

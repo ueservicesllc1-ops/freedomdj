@@ -800,7 +800,10 @@
       const card = document.createElement("div");
       card.className = "slide-card" + (i === activeSlideIdx ? " live" : "");
       const low = sl.label.toLowerCase();
-      const tagCls = low.includes("coro") ? "tag-coro" : (low.includes("puente") || low.includes("bridge") ? "tag-puente" : "");
+      const tagCls = (low.includes("pre-coro") || low.includes("precoro") || low.includes("pre coro")) ? "tag-precoro"
+        : (low.includes("coro") || low.includes("estribillo") || low.includes("chorus")) ? "tag-coro"
+        : (low.includes("puente") || low.includes("bridge")) ? "tag-puente"
+        : (low.includes("final") || low.includes("outro")) ? "tag-final" : "";
       card.innerHTML = `<div class="slide-hdr ${tagCls}">${sl.label}</div><div class="slide-txt"></div>`;
       card.querySelector(".slide-txt").textContent = sl.body;
       card.onclick = () => {
@@ -846,6 +849,97 @@
   };
   document.getElementById("closeSongEd").onclick = () => edModal.classList.add("hidden");
   document.getElementById("btnCancelSong").onclick = () => edModal.classList.add("hidden");
+
+  // Quick section tag buttons (+ Verso, + Pre-Coro, + Coro, + Puente, + Final)
+  document.querySelectorAll(".ed-tag").forEach((btn) => {
+    btn.onclick = () => {
+      const ta = document.getElementById("edRaw");
+      let tag = btn.dataset.tag;
+      if (tag === "Verso") {
+        const matches = ta.value.match(/\[Verso\s*\d*\]/gi);
+        tag = `Verso ${(matches ? matches.length : 0) + 1}`;
+      }
+      const pos = ta.selectionStart ?? ta.value.length;
+      const prefix = pos > 0 && !ta.value.slice(0, pos).endsWith("\n\n") ? (ta.value.slice(0, pos).endsWith("\n") ? "\n" : "\n\n") : "";
+      const ins = `${prefix}[${tag}]\n`;
+      ta.value = ta.value.slice(0, pos) + ins + ta.value.slice(ta.selectionEnd ?? pos);
+      ta.focus();
+      ta.selectionStart = ta.selectionEnd = pos + ins.length;
+    };
+  });
+
+  // Smart Auto-Organizer: detects Verso, Pre-Coro, Coro (repeated), Puente, Final & splits long stanzas
+  function autoFormatLyrics(text) {
+    const clean = (text || "").replace(/\r\n/g, "\n").trim();
+    if (!clean) return "";
+    const rawBlocks = clean.split(/\n\s*\n+/).map((b) => b.trim()).filter(Boolean);
+    const normKey = (s) => s.toLowerCase().replace(/[^a-záéíóúüñ0-9]+/g, " ").trim();
+
+    // Parse existing headers or plain stanzas
+    const parsed = rawBlocks.map((blk) => {
+      const lines = blk.split("\n").map((l) => l.trim()).filter(Boolean);
+      let label = null;
+      const h0 = lines[0] || "";
+      const mBracket = h0.match(/^\[(.+)\]$/);
+      const mNamed = h0.match(/^(verso|estrofa|verse|pre[\s-]?coro|pre[\s-]?chorus|coro|estribillo|chorus|puente|bridge|final|outro|intro)\s*(\d*)\s*:?$/i);
+      if (mBracket) {
+        label = mBracket[1].trim();
+        lines.shift();
+      } else if (mNamed && lines.length > 1) {
+        let base = mNamed[1].toLowerCase();
+        if (base.startsWith("pre")) base = "Pre-Coro";
+        else if (base === "coro" || base === "estribillo" || base === "chorus") base = "Coro";
+        else if (base === "puente" || base === "bridge") base = "Puente";
+        else if (base === "final" || base === "outro") base = "Final";
+        else if (base === "intro") base = "Intro";
+        else base = "Verso";
+        label = mNamed[2] ? `${base} ${mNamed[2]}` : base;
+        lines.shift();
+      }
+      return { label, lines, key: normKey(lines.join(" ")) };
+    }).filter((b) => b.lines.length > 0);
+
+    // Count stanza repetitions to auto-detect Chorus ([Coro])
+    const freq = new Map();
+    parsed.forEach((b) => { if (!b.label && b.key) freq.set(b.key, (freq.get(b.key) || 0) + 1); });
+    let chorusKey = null, maxRep = 1;
+    for (const [k, c] of freq.entries()) { if (c > maxRep) { maxRep = c; chorusKey = k; } }
+
+    let versoNum = 0, coroCount = 0;
+    const labeled = parsed.map((b, i) => {
+      let lbl = b.label;
+      if (!lbl) {
+        if (chorusKey && b.key === chorusKey) {
+          coroCount++;
+          lbl = "Coro";
+        } else {
+          const nextIsCoro = chorusKey && parsed[i + 1] && parsed[i + 1].key === chorusKey;
+          if (nextIsCoro && versoNum >= 1 && b.lines.length <= 3) lbl = "Pre-Coro";
+          else if (coroCount >= 2 && i === parsed.length - 1 && b.lines.length <= 3) lbl = "Final";
+          else if (coroCount >= 2) lbl = "Puente";
+          else { versoNum++; lbl = `Verso ${versoNum}`; }
+        }
+      }
+      // Split stanzas longer than 5 lines into readable 4-line slides
+      const chunks = [];
+      if (b.lines.length > 5) {
+        for (let k = 0; k < b.lines.length; k += 4) {
+          const part = b.lines.slice(k, k + 4);
+          const subLbl = k === 0 ? lbl : `${lbl} (cont.)`;
+          chunks.push(`[${subLbl}]\n${part.join("\n")}`);
+        }
+      } else {
+        chunks.push(`[${lbl}]\n${b.lines.join("\n")}`);
+      }
+      return chunks.join("\n\n");
+    });
+    return labeled.join("\n\n");
+  }
+
+  document.getElementById("btnAutoFormat").onclick = () => {
+    const ta = document.getElementById("edRaw");
+    ta.value = autoFormatLyrics(ta.value);
+  };
   document.getElementById("btnSaveSong").onclick = () => {
     const title = document.getElementById("edTitle").value.trim() || "Sin Título";
     const artist = document.getElementById("edArtist").value.trim();
@@ -1473,6 +1567,7 @@
             if (ext === ".lrc") {
               raw = raw.replace(/\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/g, "").replace(/\[(?:ti|ar|al|by|offset):[^\]]*\]/gi, "").trim();
             }
+            if (!/^\[.+\]/m.test(raw)) raw = autoFormatLyrics(raw);
             songsDb.unshift({ id: `imp_${Date.now()}_${added}`, title, artist, raw });
             added++;
           }

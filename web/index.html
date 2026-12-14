@@ -579,8 +579,16 @@
         <div><label>Título:</label><input type="text" id="edTitle" class="ls-input" placeholder="Nombre de la canción"></div>
         <div><label>Autor / Artista:</label><input type="text" id="edArtist" class="ls-input" placeholder="Ej. Marcos Witt / Samuel Hernandez"></div>
       </div>
-      <label>Letra (deja una línea en blanco para separar diapositivas; usa [Verso 1], [Coro], [Puente]):</label>
-      <textarea id="edRaw" class="ls-textarea" rows="12" placeholder="[Verso 1]&#10;Escribe la primera estrofa aquí&#10;&#10;[Coro]&#10;Escribe el coro aquí"></textarea>
+      <label>Letra (usa los botones o pega la letra y pulsa <strong>Auto-Ordenar</strong>):</label>
+      <div class="ed-tag-bar">
+        <button type="button" class="hw-btn sm ed-tag" data-tag="Verso" style="border-color:#2288d4">+ Verso</button>
+        <button type="button" class="hw-btn sm ed-tag" data-tag="Pre-Coro" style="border-color:#1aa0ad">+ Pre-Coro</button>
+        <button type="button" class="hw-btn sm ed-tag" data-tag="Coro" style="border-color:#dc4331">+ Coro</button>
+        <button type="button" class="hw-btn sm ed-tag" data-tag="Puente" style="border-color:#8452c7">+ Puente</button>
+        <button type="button" class="hw-btn sm ed-tag" data-tag="Final" style="border-color:#c89222">+ Final</button>
+        <button type="button" class="hw-btn sm cyan-btn" id="btnAutoFormat" style="margin-left:auto" title="Detecta automáticamente Verso, Pre-Coro, Coro y Puente">&#10024; Auto-Ordenar</button>
+      </div>
+      <textarea id="edRaw" class="ls-textarea" rows="12" placeholder="Pega cualquier letra aquí y haz clic en Auto-Ordenar, o usa [Verso 1], [Pre-Coro], [Coro], [Puente]..."></textarea>
       <div class="modal-actions">
         <button class="hw-btn cyan-btn" id="btnSaveSong">GUARDAR CANCIÓN</button>
         <button class="hw-btn" id="btnCancelSong">CANCELAR</button>

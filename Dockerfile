@@ -4,7 +4,7 @@ FROM nginx:alpine
 COPY docs/ /usr/share/nginx/html/
 
 # Bind Nginx dynamically to Railway's $PORT (defaults to 8080)
-RUN printf 'server {\n\
+RUN mkdir -p /etc/nginx/templates && printf 'server {\n\
     listen ${PORT};\n\
     listen [::]:${PORT};\n\
     server_name _;\n\

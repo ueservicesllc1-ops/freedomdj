@@ -319,13 +319,14 @@
     </section>
   </main>
 
-  <!-- BOTTOM 4-PANE BROWSER -->
+  <!-- BOTTOM 4-PANE BROWSER WITH RESIZABLE SPLITTERS -->
   <section id="browser-row">
     <!-- Pane 1: Folders Tree -->
     <aside id="folder-pane">
       <div class="pane-hdr">LOCAL LIBRARY</div>
       <div id="folderTree"></div>
     </aside>
+    <div class="pane-splitter" data-left="folder-pane" data-dir="left" title="Drag to resize"></div>
 
     <!-- Pane 2: File List -->
     <section id="file-pane">
@@ -338,20 +339,28 @@
       </div>
       <div class="table-wrap">
         <table id="fileTable">
-          <thead><tr><th>Title</th><th width="62">Length</th><th width="54">BPM</th><th width="42">Key</th><th width="72">Load</th></tr></thead>
+          <thead><tr><th>Title</th><th width="62">Length</th><th width="54">BPM</th><th width="42">Key</th><th width="86">Load</th></tr></thead>
           <tbody id="fileBody"></tbody>
         </table>
       </div>
     </section>
+    <div class="pane-splitter" data-right="sideview-pane" data-dir="right" title="Drag to resize"></div>
 
     <!-- Pane 3: SideView -->
     <aside id="sideview-pane">
-      <div class="pane-hdr">SIDEVIEW</div>
+      <div class="pane-hdr">SIDEVIEW / AUTOMIX</div>
       <div id="sideviewBody">
         <div class="sv-empty">
           <svg viewBox="0 0 24 24" width="38" height="38" fill="#464d59"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
           <div>DRAG SONGS HERE OR USE THE TABS BELOW</div>
         </div>
+      </div>
+      <!-- Automix Bottom Transport Bar: Prev | Play/Pause | Stop | Next -->
+      <div class="amx-transport" id="amxTransport">
+        <button class="hw-btn amx-tbtn" id="amxPrev" title="Restart / Previous">&#9198;</button>
+        <button class="hw-btn amx-tbtn" id="amxPlay" title="Play / Pause Active Deck">&#9654;</button>
+        <button class="hw-btn amx-tbtn" id="amxStop" title="Stop Automix &amp; Decks">&#9632;</button>
+        <button class="hw-btn amx-tbtn" id="amxNext" title="Next Song (Mix Now)">&#9197;</button>
       </div>
       <div class="sv-tabs">
         <button class="svt active" data-sv="sidelist">Sidelist</button>
@@ -359,6 +368,7 @@
         <button class="svt" data-sv="automix">Automix</button>
       </div>
     </aside>
+    <div class="pane-splitter" data-right="info-pane" data-dir="right" title="Drag to resize"></div>
 
     <!-- Pane 4: File Info -->
     <aside id="info-pane">

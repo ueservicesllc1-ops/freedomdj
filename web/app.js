@@ -725,6 +725,61 @@
     }
   }
 
+  // ---- Resizable Browser Panes (persisted in localStorage) ----
+  const savedWidths = (() => { try { return JSON.parse(localStorage.getItem("fdj_pane_widths") || "{}"); } catch { return {}; } })();
+  for (const [id, w] of Object.entries(savedWidths)) {
+    const el = document.getElementById(id);
+    if (el && w >= 120 && w <= 620) el.style.width = `${w}px`;
+  }
+  document.querySelectorAll(".pane-splitter").forEach((sp) => {
+    sp.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      sp.classList.add("dragging");
+      const targetId = sp.dataset.left || sp.dataset.right;
+      const dir = sp.dataset.dir;
+      const el = document.getElementById(targetId);
+      const startX = e.clientX, startW = el.getBoundingClientRect().width;
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        const newW = Math.max(120, Math.min(580, dir === "left" ? startW + dx : startW - dx));
+        el.style.width = `${Math.round(newW)}px`;
+      };
+      const onUp = () => {
+        sp.classList.remove("dragging");
+        savedWidths[targetId] = Math.round(el.getBoundingClientRect().width);
+        try { localStorage.setItem("fdj_pane_widths", JSON.stringify(savedWidths)); } catch {}
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+  });
+
+  // ---- Automix Bottom Transport Bar (Prev | Play/Pause | Stop | Next) ----
+  document.getElementById("amxPrev").onclick = () => {
+    const active = state.xf <= 0.5 ? 0 : 1;
+    post({ cmd: "seek", deck: active, sec: 0 });
+  };
+  document.getElementById("amxPlay").onclick = () => {
+    const p0 = state.decks[0].playing, p1 = state.decks[1].playing;
+    if (!p0 && !p1) {
+      if (state.automixQueue.length || state.decks[0].path) startAutomix();
+      else if (state.decks[1].path) post({ cmd: "play", deck: 1 });
+    } else {
+      const active = p0 && !p1 ? 0 : (p1 && !p0 ? 1 : (state.xf <= 0.5 ? 0 : 1));
+      post({ cmd: "togglePlay", deck: active });
+    }
+  };
+  document.getElementById("amxStop").onclick = () => {
+    state.automix = false;
+    state.automixFading = false;
+    post({ cmd: "pause", deck: 0 });
+    post({ cmd: "pause", deck: 1 });
+    renderSideview();
+  };
+  document.getElementById("amxNext").onclick = () => triggerMixNow();
+
   // Allow Drag & Drop directly from Browser into SideView (Automix queue!)
   const svPane = document.getElementById("sideview-pane");
   svPane.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; svPane.classList.add("drag-over"); });
@@ -900,6 +955,13 @@
         const recBtn = document.getElementById("btnRec");
         recBtn.classList.toggle("rec-on", m.rec);
         recBtn.textContent = m.rec ? `REC ${fmtTime(m.recSec)}` : "REC";
+
+        const anyPlay = m.decks[0].playing || m.decks[1].playing;
+        const amxPlayBtn = document.getElementById("amxPlay");
+        if (amxPlayBtn) {
+          amxPlayBtn.innerHTML = anyPlay ? "&#10074;&#10074;" : "&#9654;";
+          amxPlayBtn.classList.toggle("active-cyan", anyPlay);
+        }
 
         syncVideos();
         stepAutomix();

@@ -523,6 +523,26 @@ struct Host {
         if (out) out << imgs.dump(2);
     }
 
+    json loadBgCollectionsDb() {
+        std::ifstream in("d:/freedomdj/freedomdj_bg_collections.json");
+        if (in) {
+            try { json j; in >> j; if (j.is_array() && !j.empty()) return j; } catch (...) {}
+        }
+        json starter = json::array({
+            {{"id", "col_general"}, {"name", "General"}, {"items", json::array()}},
+            {{"id", "col_cielo"},   {"name", "Cielo"},   {"items", json::array()}},
+            {{"id", "col_mar"},     {"name", "Mar"},     {"items", json::array()}},
+            {{"id", "col_adoracion"}, {"name", "Adoración"}, {"items", json::array()}}
+        });
+        saveBgCollectionsDb(starter);
+        return starter;
+    }
+
+    void saveBgCollectionsDb(const json& cols) {
+        std::ofstream out("d:/freedomdj/freedomdj_bg_collections.json", std::ios::trunc);
+        if (out) out << cols.dump(2);
+    }
+
     void sendInit() {
         json drives = json::array();
         DWORD mask = GetLogicalDrives();
@@ -558,6 +578,7 @@ struct Host {
             {"monitors", monsJ},
             {"songs", loadSongsDb()},
             {"images", loadImagesDb()},
+            {"bgCollections", loadBgCollectionsDb()},
             {"samplerPads", pads}
         });
         sendDirListing(videosDir);
@@ -619,6 +640,20 @@ struct Host {
         }
         else if (cmd == "saveImages") {
             if (msg.contains("images") && msg["images"].is_array()) saveImagesDb(msg["images"]);
+        }
+        else if (cmd == "saveBgCollections") {
+            if (msg.contains("collections") && msg["collections"].is_array()) saveBgCollectionsDb(msg["collections"]);
+        }
+        else if (cmd == "pickBgMedia") {
+            auto files = openMultiFilesDialogUtf8(hwnd, L"Images & Videos (*.jpg;*.png;*.webp;*.mp4;*.webm;*.mov)\0*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.mp4;*.webm;*.mov;*.m4v\0All Files\0*.*\0");
+            if (!files.empty()) {
+                json arr = json::array();
+                for (const auto& f : files) {
+                    auto p = utf8ToPath(f);
+                    arr.push_back({{"path", f}, {"name", pathToUtf8(p.stem())}, {"kind", isVideoExt(p) ? "video" : "image"}});
+                }
+                postJson({{"type", "bgMediaPicked"}, {"items", arr}});
+            }
         }
         else if (cmd == "pickImages") {
             auto files = openMultiFilesDialogUtf8(hwnd, L"Images (*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif)\0*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif\0All Files\0*.*\0");

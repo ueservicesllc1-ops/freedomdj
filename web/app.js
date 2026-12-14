@@ -551,6 +551,7 @@
   };
   let songsDb = [], activeSongId = null, activeSlideIdx = -1, editingSongId = null;
   let imagesDb = [], activeImgId = null, imgAutoTimer = null;
+  let bgCollections = [], activeBgColId = null;
 
   function parseSlides(raw) {
     return (raw || "").split(/\n\s*\n/).map((blk, i) => {
@@ -809,6 +810,98 @@
   document.getElementById("lsPos").onchange = (e) => { lyricsState.pos = e.target.value; pushLyricsState(); };
   document.getElementById("lsAnim").onchange = (e) => { lyricsState.anim = e.target.value; pushLyricsState(); };
   document.getElementById("lsUpper").onchange = (e) => { lyricsState.upper = e.target.checked; pushLyricsState(); };
+
+  // ---- Bottom 30% Background Media Bin & Collections (ProPresenter-style) ----
+  function getActiveBgCol() {
+    return bgCollections.find((c) => c.id === activeBgColId) || bgCollections[0] || null;
+  }
+
+  function renderBgCollections() {
+    const list = document.getElementById("bgColList");
+    if (!list) return;
+    if (!activeBgColId && bgCollections.length) activeBgColId = bgCollections[0].id;
+    list.innerHTML = "";
+    bgCollections.forEach((col) => {
+      const el = document.createElement("div");
+      el.className = "bg-col-item" + (col.id === activeBgColId ? " active" : "");
+      el.innerHTML = `<span>&#128193;</span><span class="col-name">${col.name}</span><span class="col-cnt">${(col.items || []).length}</span><button class="col-del" title="Eliminar colecci&oacute;n">&times;</button>`;
+      el.onclick = () => { activeBgColId = col.id; renderBgCollections(); renderBgBinGrid(); };
+      el.querySelector(".col-del").onclick = (ev) => {
+        ev.stopPropagation();
+        if (bgCollections.length <= 1) return;
+        bgCollections = bgCollections.filter((x) => x.id !== col.id);
+        if (activeBgColId === col.id) activeBgColId = bgCollections[0].id;
+        post({ cmd: "saveBgCollections", collections: bgCollections });
+        renderBgCollections(); renderBgBinGrid();
+      };
+      list.appendChild(el);
+    });
+  }
+
+  function renderBgBinGrid() {
+    const grid = document.getElementById("bgBinGrid");
+    const lbl = document.getElementById("bgColActiveLbl");
+    const col = getActiveBgCol();
+    if (lbl) lbl.textContent = col ? `FONDOS — ${col.name}` : "FONDOS";
+    if (!grid) return;
+    const items = col ? (col.items || []) : [];
+    if (!items.length) {
+      grid.innerHTML = `<div class="sv-empty" style="grid-column:1/-1;height:120px"><div>Carpeta <strong>${col ? col.name : ""}</strong> vac&iacute;a.<br>Haz clic en <strong>+ Cargar Im&aacute;genes / Videos</strong> para agregar fondos a esta colecci&oacute;n.</div></div>`;
+      return;
+    }
+    grid.innerHTML = "";
+    items.forEach((it) => {
+      const url = `${state.mediaBase}/media?p=${encodeURIComponent(it.path)}`;
+      const isAct = lyricsState.bgMedia === it.path && (lyricsState.bgType === "image" || lyricsState.bgType === "video");
+      const card = document.createElement("div");
+      card.className = "bg-thumb" + (isAct ? " active" : "");
+      card.innerHTML = `
+        <div class="bg-thumb-box">
+          ${it.kind === "video"
+            ? `<video src="${url}" muted preload="metadata"></video><span class="bg-kind-tag">VIDEO</span>`
+            : `<img src="${url}" alt="">`}
+        </div>
+        <div class="bg-thumb-foot">
+          <span class="bg-thumb-name" title="${it.name}">${it.name}</span>
+          <button class="bg-thumb-del" title="Quitar de esta colecci&oacute;n">&times;</button>
+        </div>`;
+      card.onclick = () => {
+        lyricsState.bgType = it.kind === "video" ? "video" : "image";
+        lyricsState.bgMedia = it.path;
+        if (lyricsState.mode === "dj" || lyricsState.mode === "image") lyricsState.mode = "lyrics";
+        document.getElementById("bgMediaLabel").textContent = `${it.kind === "video" ? "Video" : "Imagen"}: ${it.name}`;
+        pushLyricsState();
+        renderBgBinGrid();
+      };
+      card.querySelector(".bg-thumb-del").onclick = (ev) => {
+        ev.stopPropagation();
+        col.items = (col.items || []).filter((x) => x.id !== it.id);
+        post({ cmd: "saveBgCollections", collections: bgCollections });
+        renderBgCollections(); renderBgBinGrid();
+      };
+      grid.appendChild(card);
+    });
+  }
+
+  document.getElementById("btnAddBgMedia").onclick = () => post({ cmd: "pickBgMedia" });
+  const bgAddBox = document.getElementById("bgColAddBox");
+  const bgColInp = document.getElementById("bgColNameInp");
+  document.getElementById("btnNewBgCol").onclick = () => {
+    bgAddBox.classList.toggle("hidden");
+    if (!bgAddBox.classList.contains("hidden")) { bgColInp.value = ""; bgColInp.focus(); }
+  };
+  const createBgCol = () => {
+    const name = (bgColInp.value || "").trim();
+    if (!name) return;
+    const id = "col_" + Date.now();
+    bgCollections.push({ id, name, items: [] });
+    activeBgColId = id;
+    bgAddBox.classList.add("hidden");
+    post({ cmd: "saveBgCollections", collections: bgCollections });
+    renderBgCollections(); renderBgBinGrid();
+  };
+  document.getElementById("btnSaveBgCol").onclick = createBgCol;
+  bgColInp.addEventListener("keydown", (e) => { if (e.key === "Enter") createBgCol(); });
 
   // Settings Modal
   const modal = document.getElementById("settingsModal");
@@ -1204,8 +1297,10 @@
         msel.innerHTML = (m.monitors || ["Auto (HDMI / 2nd Monitor)"]).map((n, i) => `<option value="${i}">${n}</option>`).join("");
         songsDb = m.songs || [];
         imagesDb = m.images || [];
+        bgCollections = m.bgCollections || [];
         if (songsDb.length && !activeSongId) activeSongId = songsDb[0].id;
-        renderSongList(); renderSlides(); renderImagesGallery(); pushLyricsState();
+        if (bgCollections.length && !activeBgColId) activeBgColId = bgCollections[0].id;
+        renderSongList(); renderSlides(); renderImagesGallery(); renderBgCollections(); renderBgBinGrid(); pushLyricsState();
         const ft = document.getElementById("folderTree");
         ft.innerHTML = `<div class="ft-sec">Library</div>
           <div class="ft-item" data-dir="${m.folders.videos}">&#127916; Videos</div>
@@ -1259,6 +1354,15 @@
         post({ cmd: "saveImages", images: imagesDb });
         renderImagesGallery();
         if (state.svTab === "images") renderSideview();
+      } else if (m.type === "bgMediaPicked") {
+        const col = getActiveBgCol();
+        if (col) {
+          col.items = col.items || [];
+          const added = (m.items || []).map((it, i) => ({ id: `bgm_${Date.now()}_${i}`, name: it.name, path: it.path, kind: it.kind || "image" }));
+          col.items.push(...added);
+          post({ cmd: "saveBgCollections", collections: bgCollections });
+          renderBgCollections(); renderBgBinGrid();
+        }
       } else if (m.type === "bgPicked") {
         lyricsState.bgType = m.kind;
         lyricsState.bgMedia = m.path;

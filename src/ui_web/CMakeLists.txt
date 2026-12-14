@@ -6,6 +6,8 @@ add_executable(freedomdj_pro WIN32
   main.cpp
   media_server.cpp
   media_server.h
+  updater.h
+  app.rc
 )
 target_include_directories(freedomdj_pro PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${WEBVIEW2_INCLUDE_DIR})
 target_link_libraries(freedomdj_pro PRIVATE
@@ -15,6 +17,7 @@ target_link_libraries(freedomdj_pro PRIVATE
   nlohmann_json::nlohmann_json
   ${WEBVIEW2_LIB}
   ws2_32
+  winhttp
   ole32
   comdlg32
   shell32

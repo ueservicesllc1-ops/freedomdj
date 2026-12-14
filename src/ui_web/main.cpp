@@ -13,6 +13,7 @@
 #include "engine/engine.h"
 #include "library/library.h"
 #include "ui_web/media_server.h"
+#include "ui_web/updater.h"
 
 #include <algorithm>
 #include <array>
@@ -211,6 +212,108 @@ struct Host {
         {"anim", "fade"}
     };
     std::array<bool, 2> deckIsVideo{false, false};
+
+    std::filesystem::path exeDir;
+    std::filesystem::path dataDir;
+    std::mutex uiMsgMtx;
+    std::vector<json> pendingUiMsgs;
+    std::string pendingUpdateUrl;
+    std::atomic<bool> updateBusy{false};
+
+    void queueUiMsg(const json& j) {
+        std::lock_guard<std::mutex> lk(uiMsgMtx);
+        pendingUiMsgs.push_back(j);
+    }
+
+    std::string dataFile(const std::string& name) const {
+        return pathToUtf8(dataDir / utf8ToPath(name));
+    }
+
+    void initAppPaths() {
+        wchar_t exeBuf[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, exeBuf, MAX_PATH);
+        exeDir = std::filesystem::path(exeBuf).parent_path();
+        std::error_code ec;
+        if (std::filesystem::exists(exeDir / "web", ec)) {
+            // Installed mode: writable user data lives in %APPDATA%\FreedomDJ
+            std::filesystem::path appData = utf8ToPath(knownFolderUtf8(FOLDERID_RoamingAppData));
+            dataDir = appData / "FreedomDJ";
+            std::filesystem::create_directories(dataDir, ec);
+            // Seed initial songs & background collections on first launch
+            auto seedDir = exeDir / "seed";
+            if (!std::filesystem::exists(dataDir / "freedomdj_songs.json", ec) &&
+                std::filesystem::exists(seedDir / "freedomdj_songs.json", ec)) {
+                std::filesystem::copy_file(seedDir / "freedomdj_songs.json", dataDir / "freedomdj_songs.json", ec);
+            }
+            if (!std::filesystem::exists(dataDir / "freedomdj_bg_collections.json", ec) &&
+                std::filesystem::exists(seedDir / "freedomdj_bg_collections.json", ec)) {
+                std::ifstream in(seedDir / "freedomdj_bg_collections.json");
+                try {
+                    json cols; in >> cols;
+                    if (cols.is_array()) {
+                        for (auto& c : cols) {
+                            if (c.contains("items") && c["items"].is_array()) {
+                                for (auto& it : c["items"]) {
+                                    std::string p = it.value("path", "");
+                                    if (!p.empty() && p.find(':') == std::string::npos) {
+                                        it["path"] = pathToUtf8(exeDir / utf8ToPath(p));
+                                    }
+                                }
+                            }
+                        }
+                        std::ofstream out(dataDir / "freedomdj_bg_collections.json", std::ios::trunc);
+                        if (out) out << cols.dump(2);
+                    }
+                } catch (...) {}
+            }
+        } else {
+            // Dev mode inside d:\freedomdj\build\...
+            dataDir = "d:/freedomdj";
+        }
+        std::filesystem::create_directories(dataDir / "recordings", ec);
+    }
+
+    void checkUpdatesAsync(bool silent) {
+        if (updateBusy.exchange(true)) return;
+        std::thread([this, silent]() {
+            auto info = fdj_updater::checkGithubRelease();
+            updateBusy = false;
+            if (info.available) pendingUpdateUrl = info.downloadUrl;
+            if (!silent || info.available) {
+                queueUiMsg({
+                    {"type", "updateInfo"},
+                    {"ok", info.ok},
+                    {"available", info.available},
+                    {"current", info.currentVersion},
+                    {"latest", info.latestVersion},
+                    {"url", info.downloadUrl},
+                    {"notes", info.releaseNotes},
+                    {"error", info.error}
+                });
+            }
+        }).detach();
+    }
+
+    void installUpdateAsync(const std::string& url) {
+        if (url.empty() || updateBusy.exchange(true)) return;
+        std::thread([this, url]() {
+            wchar_t tmpDir[MAX_PATH] = {};
+            GetTempPathW(MAX_PATH, tmpDir);
+            std::wstring dest = std::wstring(tmpDir) + L"FreedomDJ_Pro_Update.exe";
+            queueUiMsg({{"type", "updateProgress"}, {"pct", 0}, {"status", "Descargando actualización..."}});
+            bool ok = fdj_updater::downloadFile(url, dest, [this](int pct) {
+                queueUiMsg({{"type", "updateProgress"}, {"pct", pct}, {"status", "Descargando: " + std::to_string(pct) + "%"}});
+            });
+            updateBusy = false;
+            if (ok) {
+                queueUiMsg({{"type", "updateProgress"}, {"pct", 100}, {"status", "Instalando y reiniciando..."}});
+                ShellExecuteW(nullptr, L"open", dest.c_str(), L"/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS", nullptr, SW_SHOWNORMAL);
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            } else {
+                queueUiMsg({{"type", "updateProgress"}, {"pct", -1}, {"status", "Error al descargar la actualización"}});
+            }
+        }).detach();
+    }
 
     fdj::Engine engine;
     fdj::Library library;
@@ -482,36 +585,20 @@ struct Host {
     }
 
     json loadSongsDb() {
-        std::ifstream in("d:/freedomdj/freedomdj_songs.json");
+        std::ifstream in(utf8ToPath(dataFile("freedomdj_songs.json")));
         if (in) {
             try { json j; in >> j; if (j.is_array()) return j; } catch (...) {}
         }
-        // Starter worship songs so the user can test immediately
-        json starter = json::array({
-            {
-                {"id", "s1"},
-                {"title", "Levanto Mis Manos"},
-                {"artist", "Samuel Hernandez"},
-                {"raw", "[Verso 1]\nLevanto mis manos\nAunque no tenga fuerzas\n\n[Verso 2]\nLevanto mis manos\nAunque tenga mil problemas\n\n[Coro]\nCuando levanto mis manos\nComienzo a sentir\nUna unción que me hace cantar\n\n[Coro 2]\nCuando levanto mis manos\nComienzo a sentir el fuego"}
-            },
-            {
-                {"id", "s2"},
-                {"title", "Santo Por Siempre"},
-                {"artist", "Adoración"},
-                {"raw", "[Verso 1]\nMil generaciones\nSe postran a adorarte\nLe cantan al Cordero que venció\n\n[Coro]\nLos ángeles claman Santo\nToda la creación clama Santo\nExaltado eres Tú\nSanto por siempre\n\n[Puente]\nTu nombre es más alto\nTu nombre es más grande\nTu nombre sobre todo está"}
-            }
-        });
-        saveSongsDb(starter);
-        return starter;
+        return json::array();
     }
 
     void saveSongsDb(const json& songs) {
-        std::ofstream out("d:/freedomdj/freedomdj_songs.json", std::ios::trunc);
+        std::ofstream out(utf8ToPath(dataFile("freedomdj_songs.json")), std::ios::trunc);
         if (out) out << songs.dump(2);
     }
 
     json loadImagesDb() {
-        std::ifstream in("d:/freedomdj/freedomdj_images.json");
+        std::ifstream in(utf8ToPath(dataFile("freedomdj_images.json")));
         if (in) {
             try { json j; in >> j; if (j.is_array()) return j; } catch (...) {}
         }
@@ -519,27 +606,24 @@ struct Host {
     }
 
     void saveImagesDb(const json& imgs) {
-        std::ofstream out("d:/freedomdj/freedomdj_images.json", std::ios::trunc);
+        std::ofstream out(utf8ToPath(dataFile("freedomdj_images.json")), std::ios::trunc);
         if (out) out << imgs.dump(2);
     }
 
     json loadBgCollectionsDb() {
-        std::ifstream in("d:/freedomdj/freedomdj_bg_collections.json");
+        std::ifstream in(utf8ToPath(dataFile("freedomdj_bg_collections.json")));
         if (in) {
             try { json j; in >> j; if (j.is_array() && !j.empty()) return j; } catch (...) {}
         }
         json starter = json::array({
-            {{"id", "col_general"}, {"name", "General"}, {"items", json::array()}},
-            {{"id", "col_cielo"},   {"name", "Cielo"},   {"items", json::array()}},
-            {{"id", "col_mar"},     {"name", "Mar"},     {"items", json::array()}},
-            {{"id", "col_adoracion"}, {"name", "Adoración"}, {"items", json::array()}}
+            {{"id", "col_general"}, {"name", "General"}, {"items", json::array()}}
         });
         saveBgCollectionsDb(starter);
         return starter;
     }
 
     void saveBgCollectionsDb(const json& cols) {
-        std::ofstream out("d:/freedomdj/freedomdj_bg_collections.json", std::ios::trunc);
+        std::ofstream out(utf8ToPath(dataFile("freedomdj_bg_collections.json")), std::ios::trunc);
         if (out) out << cols.dump(2);
     }
 
@@ -576,12 +660,14 @@ struct Host {
             {"audioStatus", audioStatus},
             {"audioOk", audioOk},
             {"monitors", monsJ},
-            {"songsFile", "d:/freedomdj/freedomdj_songs.json"},
+            {"appVersion", fdj_updater::kAppVersion},
+            {"songsFile", dataFile("freedomdj_songs.json")},
             {"images", loadImagesDb()},
             {"bgCollections", loadBgCollectionsDb()},
             {"samplerPads", pads}
         });
         sendDirListing(videosDir);
+        checkUpdatesAsync(true); // Silent background check against GitHub Releases!
     }
 
     void handleMessage(const std::string& raw) {
@@ -750,8 +836,15 @@ struct Host {
         else if (cmd == "samplerStop") engine.sampler().stopAll();
         else if (cmd == "sandbox")    engine.setSandbox(msg.value("on", false));
         else if (cmd == "record") {
-            if (msg.value("on", false)) engine.recorder().start(msg.value("path", "d:/freedomdj/recordings/session.wav"), fdj::Engine::kSampleRate);
+            if (msg.value("on", false)) engine.recorder().start(msg.value("path", dataFile("recordings/session.wav")), fdj::Engine::kSampleRate);
             else engine.recorder().stop();
+        }
+        else if (cmd == "checkUpdate") {
+            checkUpdatesAsync(false);
+        }
+        else if (cmd == "installUpdate") {
+            std::string u = msg.value("url", pendingUpdateUrl);
+            installUpdateAsync(u);
         }
         else if (cmd == "applyAudio") {
             startAudio(msg.value("dev", 0), msg.value("buf", 256u), msg.value("split", false));
@@ -768,6 +861,13 @@ struct Host {
     void pushTelemetry() {
         pollLoads();
         if (!webview) return;
+
+        // Drain any background-thread UI messages (e.g. GitHub auto-updater) safely on STA thread
+        {
+            std::vector<json> msgs;
+            { std::lock_guard<std::mutex> lk(uiMsgMtx); if (!pendingUiMsgs.empty()) msgs.swap(pendingUiMsgs); }
+            for (const auto& m : msgs) postJson(m);
+        }
 
         for (int d = 0; d < 2; ++d) {
             float pk = engine.strip(d).peak();
@@ -866,12 +966,13 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-    WNDCLASSEXW wc{ sizeof(wc), CS_HREDRAW | CS_VREDRAW, WndProc, 0, 0, hInst, nullptr,
-                    LoadCursor(nullptr, IDC_ARROW), CreateSolidBrush(RGB(18, 20, 24)), nullptr, L"FreedomDJWebClass", nullptr };
+    HICON appIcon = LoadIconW(hInst, MAKEINTRESOURCEW(101));
+    WNDCLASSEXW wc{ sizeof(wc), CS_HREDRAW | CS_VREDRAW, WndProc, 0, 0, hInst, appIcon,
+                    LoadCursor(nullptr, IDC_ARROW), CreateSolidBrush(RGB(18, 20, 24)), nullptr, L"FreedomDJWebClass", appIcon };
     RegisterClassExW(&wc);
 
-    WNDCLASSEXW vwc{ sizeof(vwc), CS_HREDRAW | CS_VREDRAW, VideoOutWndProc, 0, 0, hInst, nullptr,
-                     LoadCursor(nullptr, IDC_ARROW), CreateSolidBrush(RGB(0, 0, 0)), nullptr, L"FreedomDJVideoOutClass", nullptr };
+    WNDCLASSEXW vwc{ sizeof(vwc), CS_HREDRAW | CS_VREDRAW, VideoOutWndProc, 0, 0, hInst, appIcon,
+                     LoadCursor(nullptr, IDC_ARROW), CreateSolidBrush(RGB(0, 0, 0)), nullptr, L"FreedomDJVideoOutClass", appIcon };
     RegisterClassExW(&vwc);
 
     HWND hwnd = CreateWindowW(wc.lpszClassName, L"Freedom DJ Pro", WS_OVERLAPPEDWINDOW,
@@ -884,7 +985,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
     g_host = &host;
     host.hInst = hInst;
     host.hwnd = hwnd;
-    host.library.load("d:/freedomdj/freedomdj_library.tsv");
+    host.initAppPaths();
+    host.library.load(host.dataFile("freedomdj_library.tsv"));
     host.wasapiDevs = host.engine.listWasapiOutputs();
     host.asioDevs = fdj::AsioDevice::listDrivers();
 
@@ -893,7 +995,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
         if (host.wasapiDevs[i].isDefault) { defW = i; break; }
     host.startAudio(defW, 256, false);
 
-    host.server.start("d:/freedomdj/web");
+    std::error_code webEc;
+    std::string webRoot = std::filesystem::exists(host.exeDir / "web", webEc)
+        ? pathToUtf8(host.exeDir / "web")
+        : "d:/freedomdj/web";
+    host.server.start(webRoot);
 
     // Initialize WebView2 (uses built-in Edge GPU compositor + D3D11VA hardware video!)
     auto* envHandler = makeCallback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>(
@@ -940,7 +1046,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
             return env->CreateCoreWebView2Controller(host.hwnd, ctrlHandler);
         });
 
-    CreateCoreWebView2EnvironmentWithOptions(nullptr, L"d:\\freedomdj\\build\\wv2_cache", nullptr, envHandler);
+    std::wstring wv2Cache = utf8ToWide(knownFolderUtf8(FOLDERID_LocalAppData) + "\\FreedomDJ\\wv2_cache");
+    CreateCoreWebView2EnvironmentWithOptions(nullptr, wv2Cache.c_str(), nullptr, envHandler);
 
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0)) {

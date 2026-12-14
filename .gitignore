@@ -1,5 +1,16 @@
 build/
+dist/
 out/
 .vs/
 vcpkg_installed/
 *.user
+*.pfx
+installer/cert/
+installer/output/
+backgrounds/
+recordings/
+es/
+en/
+freedomdj_library.tsv*
+freedomdj_images.json
+freedomdj_bg_collections.json

@@ -1140,6 +1140,23 @@
   };
   document.getElementById("curveSel").onchange = (e) => post({ cmd: "xfCurve", val: parseInt(e.target.value, 10) });
 
+  // GitHub Auto-Updater UI
+  let latestUpdateUrl = "";
+  const updLbl = document.getElementById("updateStatusLbl");
+  const btnInstallUpd = document.getElementById("btnInstallUpdate");
+  const btnUpdPill = document.getElementById("btnUpdatePill");
+  document.getElementById("btnCheckUpdate").onclick = () => {
+    if (updLbl) updLbl.textContent = "Consultando GitHub Releases...";
+    post({ cmd: "checkUpdate" });
+  };
+  const doInstallUpd = () => {
+    if (!latestUpdateUrl) return;
+    if (updLbl) updLbl.textContent = "Iniciando descarga...";
+    post({ cmd: "installUpdate", url: latestUpdateUrl });
+  };
+  btnInstallUpd.onclick = doInstallUpd;
+  btnUpdPill.onclick = () => { modal.classList.remove("hidden"); doInstallUpd(); };
+
   // Browser + Drag & Drop onto Deck A / Deck B
   document.getElementById("btnUp").onclick = () => { if (state.parentDir) post({ cmd: "listDir", dir: state.parentDir }); };
   document.getElementById("btnOpenA").onclick = () => post({ cmd: "openDialog", deck: 0 });
@@ -1649,6 +1666,20 @@
         lyricsState.bgMedia = m.path;
         document.getElementById("bgMediaLabel").textContent = `${m.kind === "video" ? "Video" : "Imagen"}: ${m.path.split(/[\\/]/).pop()}`;
         pushLyricsState();
+      } else if (m.type === "updateInfo") {
+        if (m.available && m.url) {
+          latestUpdateUrl = m.url;
+          if (updLbl) updLbl.textContent = `¡Nueva versión ${m.latest} disponible! (actual v${m.current})`;
+          btnInstallUpd.classList.remove("hidden");
+          btnUpdPill.classList.remove("hidden");
+          btnUpdPill.textContent = `\u21BB ACTUALIZAR ${m.latest}`;
+        } else if (m.ok) {
+          if (updLbl) updLbl.textContent = `Actualizado (v${m.current} — última versión en GitHub)`;
+        } else {
+          if (updLbl) updLbl.textContent = `No se pudo comprobar (${m.error || "sin conexión"})`;
+        }
+      } else if (m.type === "updateProgress") {
+        if (updLbl) updLbl.textContent = m.status || `Descargando ${m.pct}%...`;
       } else if (m.type === "audioStatus") {
         document.getElementById("modalAudioStatus").textContent = m.text;
       } else if (m.type === "tick") {

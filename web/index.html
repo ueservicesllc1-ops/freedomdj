@@ -25,6 +25,7 @@
       <button class="tb-pill" id="btnRec">REC</button>
       <button class="tb-pill lyrics-tab-btn" id="btnLyricsStudio">LETRAS / CULTO</button>
       <button class="tb-pill images-tab-btn" id="btnImagesStudio">IM&Aacute;GENES</button>
+      <button class="tb-pill active hidden" id="btnUpdatePill" title="Nueva actualización disponible en GitHub">&#8635; ACTUALIZAR</button>
     </div>
 
     <div class="tb-center">
@@ -629,6 +630,13 @@
       <label>HDMI / External Video Monitor (TV / Projector):</label>
       <select id="monitorSel" class="dark-sel full"></select>
       <div class="modal-status" id="modalAudioStatus"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid #262a33">
+        <span style="font-size:10px;color:#8c95a6" id="updateStatusLbl">Versi&oacute;n v1.0.0 &bull; GitHub Auto-Update</span>
+        <div style="display:flex;gap:6px">
+          <button class="hw-btn sm" id="btnCheckUpdate">Buscar Actualizaciones</button>
+          <button class="hw-btn sm cyan-btn hidden" id="btnInstallUpdate">Actualizar Ahora</button>
+        </div>
+      </div>
       <div class="modal-actions">
         <button class="hw-btn cyan-btn" id="btnApplyAudio">APPLY AUDIO</button>
         <button class="hw-btn" id="btnCloseSettings2">CLOSE</button>

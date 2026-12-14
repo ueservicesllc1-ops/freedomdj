@@ -93,6 +93,33 @@ std::string openCustomDialogUtf8(HWND owner, const wchar_t* filter) {
     return {};
 }
 
+std::vector<std::string> openMultiFilesDialogUtf8(HWND owner, const wchar_t* filter) {
+    std::vector<wchar_t> buf(32768, L'\0');
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = filter;
+    ofn.lpstrFile = buf.data();
+    ofn.nMaxFile = DWORD(buf.size());
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_ALLOWMULTISELECT | OFN_EXPLORER;
+    std::vector<std::string> out;
+    if (!GetOpenFileNameW(&ofn)) return out;
+    const wchar_t* p = buf.data();
+    std::wstring first(p);
+    p += first.size() + 1;
+    if (*p == L'\0') {
+        out.push_back(wideToUtf8(first));
+    } else {
+        std::filesystem::path dir(first);
+        while (*p != L'\0') {
+            std::wstring name(p);
+            out.push_back(pathToUtf8(dir / name));
+            p += name.size() + 1;
+        }
+    }
+    return out;
+}
+
 std::string openFileDialogUtf8(HWND owner) {
     return openCustomDialogUtf8(owner, L"Audio & Video\0*.mp3;*.wav;*.flac;*.mp4;*.mov;*.m4v;*.m4a;*.aac;*.wmv;*.mkv;*.webm\0All Files\0*.*\0");
 }
@@ -483,6 +510,19 @@ struct Host {
         if (out) out << songs.dump(2);
     }
 
+    json loadImagesDb() {
+        std::ifstream in("d:/freedomdj/freedomdj_images.json");
+        if (in) {
+            try { json j; in >> j; if (j.is_array()) return j; } catch (...) {}
+        }
+        return json::array();
+    }
+
+    void saveImagesDb(const json& imgs) {
+        std::ofstream out("d:/freedomdj/freedomdj_images.json", std::ios::trunc);
+        if (out) out << imgs.dump(2);
+    }
+
     void sendInit() {
         json drives = json::array();
         DWORD mask = GetLogicalDrives();
@@ -517,6 +557,7 @@ struct Host {
             {"audioOk", audioOk},
             {"monitors", monsJ},
             {"songs", loadSongsDb()},
+            {"images", loadImagesDb()},
             {"samplerPads", pads}
         });
         sendDirListing(videosDir);
@@ -575,6 +616,19 @@ struct Host {
         }
         else if (cmd == "saveSongs") {
             if (msg.contains("songs") && msg["songs"].is_array()) saveSongsDb(msg["songs"]);
+        }
+        else if (cmd == "saveImages") {
+            if (msg.contains("images") && msg["images"].is_array()) saveImagesDb(msg["images"]);
+        }
+        else if (cmd == "pickImages") {
+            auto files = openMultiFilesDialogUtf8(hwnd, L"Images (*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif)\0*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif\0All Files\0*.*\0");
+            if (!files.empty()) {
+                json arr = json::array();
+                for (const auto& f : files) {
+                    arr.push_back({{"path", f}, {"name", pathToUtf8(utf8ToPath(f).stem())}});
+                }
+                postJson({{"type", "imagesPicked"}, {"items", arr}});
+            }
         }
         else if (cmd == "lyricsState") {
             if (msg.contains("state") && msg["state"].is_object()) {

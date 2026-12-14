@@ -24,6 +24,7 @@
       <button class="tb-pill" id="btnSandbox">SANDBOX</button>
       <button class="tb-pill" id="btnRec">REC</button>
       <button class="tb-pill lyrics-tab-btn" id="btnLyricsStudio">LETRAS / CULTO</button>
+      <button class="tb-pill images-tab-btn" id="btnImagesStudio">IM&Aacute;GENES</button>
     </div>
 
     <div class="tb-center">
@@ -161,6 +162,8 @@
           <video id="mixVid0" class="mix-video" muted playsinline preload="auto"></video>
           <video id="mixVid1" class="mix-video" muted playsinline preload="auto"></video>
           <canvas id="visCanvas" class="mix-video"></canvas>
+          <img id="mixImgPrev" class="mix-img-prev" alt="">
+          <div id="mixLyrPrev" class="mix-lyr-prev"></div>
           <div class="vid-hint" id="vidHint">VIDEO MIXER</div>
         </div>
         <div class="side-vu">
@@ -169,10 +172,11 @@
         </div>
       </div>
 
-      <!-- Quick 1-click HDMI TV Source Switcher: VIDEO | LETRA | MIX + HDMI + BLK -->
+      <!-- Quick 1-click HDMI TV Source Switcher: VIDEO | LETRA | IMG | MIX + HDMI + BLK -->
       <div class="mix-src-row">
         <button class="hw-btn src-btn active-cyan" data-lmode="dj" id="mixSrcDj" title="Enviar Videos de los Decks a la TV">VIDEO</button>
         <button class="hw-btn src-btn" data-lmode="lyrics" id="mixSrcLyr" title="Enviar Letras con Fondo a la TV">LETRA</button>
+        <button class="hw-btn src-btn" data-lmode="image" id="mixSrcImg" title="Enviar Imagen / Anuncio a la TV">IMG</button>
         <button class="hw-btn src-btn" data-lmode="overlay" id="mixSrcMix" title="Enviar Letras encima del Video DJ">MIX</button>
         <button class="hw-btn src-btn" id="btnHdmiOut" title="Encender/Apagar TV HDMI">HDMI</button>
         <button class="hw-btn src-btn" id="btnBlackout" title="Pantalla Negra (Blackout)">BLK</button>
@@ -375,6 +379,7 @@
         <button class="svt active" data-sv="sidelist">Sidelist</button>
         <button class="svt" data-sv="sampler">Sampler</button>
         <button class="svt" data-sv="automix">Automix</button>
+        <button class="svt" data-sv="images">Anuncios</button>
       </div>
     </aside>
     <div class="pane-splitter" data-right="info-pane" data-dir="right" title="Drag to resize"></div>
@@ -404,6 +409,7 @@
       <span style="font-size:11px;color:#8b94a3">SALIDA HDMI:</span>
       <button class="hw-btn sm" data-lmode="dj" id="lmDj">DJ VIDEO</button>
       <button class="hw-btn sm" data-lmode="lyrics" id="lmLyrics">LETRAS</button>
+      <button class="hw-btn sm" data-lmode="image" id="lmImage">IMAGEN</button>
       <button class="hw-btn sm" data-lmode="overlay" id="lmOverlay">LETRAS + DJ</button>
       <button class="hw-btn sm" id="lsClearTxt">CLEAR TEXTO</button>
       <button class="hw-btn sm" id="lsBlackout">BLACKOUT</button>
@@ -488,6 +494,52 @@
       </div>
     </aside>
   </div>
+</div>
+
+<!-- PRE-LOADED IMAGES & ANNOUNCEMENTS STUDIO -->
+<div id="imagesStudio" class="lyrics-studio hidden">
+  <div class="ls-bar">
+    <div class="ls-bar-left">
+      <strong style="color:#fff;letter-spacing:1px">IM&Aacute;GENES Y ANUNCIOS PRE-CARGADOS</strong>
+      <span class="ls-sep">|</span>
+      <span style="font-size:11px;color:#8b94a3">SALIDA HDMI:</span>
+      <button class="hw-btn sm" data-lmode="dj">DJ VIDEO</button>
+      <button class="hw-btn sm" data-lmode="lyrics">LETRAS</button>
+      <button class="hw-btn sm" data-lmode="image">IMAGEN</button>
+      <button class="hw-btn sm" data-lmode="overlay">MIX</button>
+      <button class="hw-btn sm" id="imgBlackoutBtn">BLACKOUT</button>
+    </div>
+    <div class="ls-bar-right">
+      <button class="hw-btn sm" id="imgHdmiBtn">HDMI TV</button>
+      <button class="hw-btn sm cyan-btn" id="closeImagesStudio">VOLVER A DECKS</button>
+    </div>
+  </div>
+  <div class="img-toolbar">
+    <button class="hw-btn cyan-btn" id="btnAddImages">+ Cargar Im&aacute;genes / Anuncios (PC)</button>
+    <div class="img-tb-group">
+      <button class="hw-btn sm" id="btnImgPrev">&lsaquo; Anterior</button>
+      <button class="hw-btn sm" id="btnImgNext">Siguiente &rsaquo;</button>
+    </div>
+    <div class="img-tb-group">
+      <span class="tb-lbl">Ajuste:</span>
+      <select id="imgFitSel" class="dark-sel">
+        <option value="contain">Completo (Sin recortar)</option>
+        <option value="cover">Llenar Pantalla</option>
+      </select>
+    </div>
+    <div class="img-tb-group">
+      <span class="tb-lbl">Auto-Rotar:</span>
+      <select id="imgAutoSel" class="dark-sel">
+        <option value="0">Manual</option>
+        <option value="5">Cada 5s</option>
+        <option value="10">Cada 10s</option>
+        <option value="15">Cada 15s</option>
+        <option value="30">Cada 30s</option>
+      </select>
+    </div>
+    <span class="tb-meta" id="imgCountLbl" style="margin-left:auto">0 im&aacute;genes pre-cargadas</span>
+  </div>
+  <div id="imgGalleryGrid" class="img-gallery-grid"></div>
 </div>
 
 <!-- SONG EDITOR MODAL -->

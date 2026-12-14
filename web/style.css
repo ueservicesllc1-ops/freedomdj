@@ -140,8 +140,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 
 /* UNIFIED CENTER MIXER (tall true 16:9 Live Video Preview + VIDEO / LETRA / MIX controls) */
 #center-mixer { flex: 1.08; min-width: 430px; max-width: 496px; background: linear-gradient(180deg, #272b31, #1e2126); border-right: 1px solid #121418; padding: 6px 10px; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
-.mix-src-row { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr 0.85fr; gap: 5px; width: 100%; }
-.src-btn { padding: 5px 4px; font-size: 10.5px; letter-spacing: 0.5px; text-align: center; }
+.mix-src-row { display: grid; grid-template-columns: 1fr 1fr 0.85fr 0.85fr 1fr 0.8fr; gap: 4px; width: 100%; }
+.src-btn { padding: 5px 2px; font-size: 10px; letter-spacing: 0.4px; text-align: center; }
 .mix-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
 .mtab { background: #1c1f24; color: #8c95a5; border: 1px solid #353b45; padding: 3px; font-size: 10px; font-weight: 700; cursor: pointer; }
 .mtab.active { background: #3b414d; color: #fff; }
@@ -158,6 +158,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 
 .vid-stage { flex: 1; background: #050608; border: 1px solid #444c5c; border-radius: 4px; position: relative; overflow: hidden; cursor: pointer; box-shadow: inset 0 0 12px rgba(0,0,0,0.8); }
 .mix-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.mix-img-prev { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; z-index: 4; display: none; }
+.mix-img-prev.on { display: block; }
+.mix-lyr-prev { position: absolute; inset: 0; z-index: 6; display: none; align-items: center; justify-content: center; text-align: center; padding: 12px; color: #fff; font-weight: 800; font-size: 14px; line-height: 1.25; white-space: pre-wrap; text-shadow: 0 2px 8px rgba(0,0,0,0.95); pointer-events: none; }
+.mix-lyr-prev.on { display: flex; }
 .vid-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; letter-spacing: 1.2px; color: #565f6e; pointer-events: none; }
 
 .mix-trans-row { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
@@ -215,7 +219,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 .amx-tbtn { height: 28px; padding: 0; font-size: 13px; display: flex; align-items: center; justify-content: center; }
 #sideviewBody { flex: 1; overflow-y: auto; padding: 8px; }
 .sv-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 8px; color: #677080; font-size: 11px; font-weight: 600; }
-.sv-tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid #0c0e12; }
+.sv-tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid #0c0e12; }
 .svt { background: #1d2026; color: #8c95a5; border: none; border-right: 1px solid #101216; padding: 5px; font-size: 10px; font-weight: 700; cursor: pointer; }
 .svt.active { background: #303642; color: #fff; }
 .smp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
@@ -266,6 +270,28 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 /* WORSHIP LYRICS & PRESENTATION STUDIO */
 .lyrics-tab-btn { background: linear-gradient(180deg, #52348c, #372163); color: #efe6ff; border-color: #7c58c4; }
 .lyrics-tab-btn:hover, .lyrics-tab-btn.active { background: linear-gradient(180deg, #6e46ba, #4b2d86); color: #fff; }
+.images-tab-btn { background: linear-gradient(180deg, #166a5c, #0e4a40); color: #e2fff8; border-color: #2ba892; }
+.images-tab-btn:hover, .images-tab-btn.active { background: linear-gradient(180deg, #1d8c79, #136355); color: #fff; }
+.img-toolbar { height: 44px; background: #181b22; border-bottom: 1px solid #0c0e12; display: flex; align-items: center; gap: 12px; padding: 0 14px; flex-shrink: 0; }
+.img-tb-group { display: flex; align-items: center; gap: 6px; }
+.img-gallery-grid { flex: 1; overflow-y: auto; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; align-content: start; background: #101217; }
+.img-card { background: #1b1f27; border: 2px solid #2e3440; border-radius: 6px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; position: relative; transition: transform 0.08s, border-color 0.12s; }
+.img-card:hover { transform: translateY(-1px); border-color: #5b667a; }
+.img-card.live { border-color: #ff4455; box-shadow: 0 0 16px rgba(255,68,85,0.45); }
+.img-thumb-wrap { width: 100%; aspect-ratio: 16 / 9; background: #07080b; position: relative; overflow: hidden; }
+.img-thumb-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.img-live-badge { position: absolute; top: 6px; left: 6px; background: #e5283d; color: #fff; font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 3px; letter-spacing: 0.6px; display: none; }
+.img-card.live .img-live-badge { display: block; }
+.img-card-foot { padding: 6px 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; background: #1d2129; }
+.img-card-name { font-size: 11px; font-weight: 600; color: #dce4f2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.img-del-btn { background: #2d323e; border: none; color: #aeb6c4; border-radius: 3px; width: 20px; height: 20px; cursor: pointer; font-size: 12px; flex-shrink: 0; }
+.img-del-btn:hover { background: #d92638; color: #fff; }
+.sv-img-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.sv-img-card { background: #1c2028; border: 1.5px solid #2e3440; border-radius: 4px; overflow: hidden; cursor: pointer; position: relative; }
+.sv-img-card:hover { border-color: #5a6476; }
+.sv-img-card.live { border-color: #ff4455; box-shadow: 0 0 8px rgba(255,68,85,0.45); }
+.sv-img-card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; background: #000; }
+.sv-img-card .sv-iname { font-size: 9.5px; padding: 3px 5px; color: #cfd7e6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lyrics-studio { position: fixed; top: 36px; left: 0; right: 0; bottom: 0; background: #121419; z-index: 60; display: flex; flex-direction: column; }
 .lyrics-studio.hidden { display: none; }
 .ls-bar { height: 42px; background: #1d2027; border-bottom: 1px solid #0b0d10; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; flex-shrink: 0; }

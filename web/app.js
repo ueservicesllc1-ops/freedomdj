@@ -516,15 +516,18 @@
   };
   document.getElementById("btnHdmiOut").addEventListener("click", toggleHdmi);
   document.getElementById("lsHdmiBtn").addEventListener("click", toggleHdmi);
+  document.getElementById("imgHdmiBtn").addEventListener("click", toggleHdmi);
   document.getElementById("vidStage").addEventListener("click", toggleHdmi);
   const toggleBlackout = () => {
     blackoutOn = !blackoutOn;
     document.getElementById("btnBlackout").classList.toggle("active-red", blackoutOn);
     document.getElementById("lsBlackout").classList.toggle("active-red", blackoutOn);
+    document.getElementById("imgBlackoutBtn").classList.toggle("active-red", blackoutOn);
     post({ cmd: "blackout", on: blackoutOn });
   };
   document.getElementById("btnBlackout").addEventListener("click", toggleBlackout);
   document.getElementById("lsBlackout").addEventListener("click", toggleBlackout);
+  document.getElementById("imgBlackoutBtn").addEventListener("click", toggleBlackout);
   document.getElementById("monitorSel").addEventListener("change", (e) => {
     if (hdmiOpen) post({ cmd: "toggleVideoOut", open: true, monitor: parseInt(e.target.value, 10) - 1 });
   });
@@ -542,9 +545,12 @@
     color: "#ffffff",
     upper: false,
     pos: "center",
-    anim: "fade"
+    anim: "fade",
+    imgPath: "",
+    imgFit: "contain"
   };
   let songsDb = [], activeSongId = null, activeSlideIdx = -1, editingSongId = null;
+  let imagesDb = [], activeImgId = null, imgAutoTimer = null;
 
   function parseSlides(raw) {
     return (raw || "").split(/\n\s*\n/).map((blk, i) => {
@@ -558,6 +564,27 @@
     }).filter((s) => s.body.length > 0);
   }
 
+  function updateCenterPreview() {
+    const imgEl = document.getElementById("mixImgPrev");
+    const lyrEl = document.getElementById("mixLyrPrev");
+    if (!imgEl || !lyrEl) return;
+    if (lyricsState.mode === "image" && lyricsState.imgPath) {
+      const url = `${state.mediaBase}/media?p=${encodeURIComponent(lyricsState.imgPath)}`;
+      if (imgEl.src !== url) imgEl.src = url;
+      imgEl.style.objectFit = lyricsState.imgFit === "cover" ? "cover" : "contain";
+      imgEl.classList.add("on");
+      lyrEl.classList.remove("on");
+    } else if (lyricsState.mode === "lyrics" || lyricsState.mode === "overlay") {
+      imgEl.classList.remove("on");
+      lyrEl.textContent = lyricsState.text || (lyricsState.mode === "lyrics" ? "MODO LETRAS" : "");
+      lyrEl.style.background = lyricsState.mode === "lyrics" ? (lyricsState.bgType === "gradient" ? lyricsState.bgVal : "rgba(10,14,24,0.88)") : "transparent";
+      lyrEl.classList.toggle("on", lyricsState.mode === "lyrics" || !!lyricsState.text);
+    } else {
+      imgEl.classList.remove("on");
+      lyrEl.classList.remove("on");
+    }
+  }
+
   function pushLyricsState() {
     post({ cmd: "lyricsState", state: lyricsState });
     document.querySelectorAll("[data-lmode]").forEach((b) => {
@@ -565,23 +592,113 @@
       b.classList.toggle("active-cyan", isAct && lyricsState.mode === "dj");
       b.classList.toggle("active-amber", isAct && lyricsState.mode !== "dj");
     });
+    updateCenterPreview();
+  }
+
+  function showImageOnTv(item) {
+    if (!item) return;
+    activeImgId = item.id;
+    lyricsState.imgPath = item.path;
+    lyricsState.mode = "image";
+    pushLyricsState();
+    renderImagesGallery();
+    if (state.svTab === "images") renderSideview();
+  }
+
+  function stepImage(delta) {
+    if (!imagesDb.length) return;
+    let idx = imagesDb.findIndex((x) => x.id === activeImgId);
+    idx = idx < 0 ? 0 : (idx + delta + imagesDb.length) % imagesDb.length;
+    showImageOnTv(imagesDb[idx]);
   }
 
   document.querySelectorAll("[data-lmode]").forEach((b) => {
-    b.onclick = () => { lyricsState.mode = b.dataset.lmode; pushLyricsState(); };
+    b.onclick = () => {
+      const m = b.dataset.lmode;
+      if (m === "image" && !lyricsState.imgPath) {
+        if (imagesDb.length) { showImageOnTv(imagesDb[0]); return; }
+        openImagesStudio();
+      }
+      lyricsState.mode = m;
+      pushLyricsState();
+    };
   });
   document.getElementById("lsClearTxt").onclick = () => {
     lyricsState.text = ""; activeSlideIdx = -1; pushLyricsState(); renderSlides();
   };
 
   const lsStudio = document.getElementById("lyricsStudio");
+  const imgStudio = document.getElementById("imagesStudio");
+  function openImagesStudio() {
+    lsStudio.classList.add("hidden");
+    document.getElementById("btnLyricsStudio").classList.remove("active");
+    imgStudio.classList.remove("hidden");
+    document.getElementById("btnImagesStudio").classList.add("active");
+    renderImagesGallery();
+  }
   document.getElementById("btnLyricsStudio").onclick = () => {
+    imgStudio.classList.add("hidden");
+    document.getElementById("btnImagesStudio").classList.remove("active");
     lsStudio.classList.toggle("hidden");
     document.getElementById("btnLyricsStudio").classList.toggle("active", !lsStudio.classList.contains("hidden"));
   };
   document.getElementById("closeLyricsStudio").onclick = () => {
     lsStudio.classList.add("hidden");
     document.getElementById("btnLyricsStudio").classList.remove("active");
+  };
+  document.getElementById("btnImagesStudio").onclick = () => {
+    if (imgStudio.classList.contains("hidden")) openImagesStudio();
+    else { imgStudio.classList.add("hidden"); document.getElementById("btnImagesStudio").classList.remove("active"); }
+  };
+  document.getElementById("closeImagesStudio").onclick = () => {
+    imgStudio.classList.add("hidden");
+    document.getElementById("btnImagesStudio").classList.remove("active");
+  };
+
+  function renderImagesGallery() {
+    const grid = document.getElementById("imgGalleryGrid");
+    const cnt = document.getElementById("imgCountLbl");
+    if (cnt) cnt.textContent = `${imagesDb.length} imagen${imagesDb.length === 1 ? "" : "es"} pre-cargada${imagesDb.length === 1 ? "" : "s"}`;
+    if (!grid) return;
+    if (!imagesDb.length) {
+      grid.innerHTML = `<div class="sv-empty" style="grid-column:1/-1;height:280px;font-size:13px"><div>No hay im&aacute;genes ni anuncios pre-cargados.<br>Haz clic en <strong>+ Cargar Im&aacute;genes / Anuncios (PC)</strong> para agregar tus flyers, anuncios o publicidad.</div></div>`;
+      return;
+    }
+    grid.innerHTML = "";
+    imagesDb.forEach((it) => {
+      const url = `${state.mediaBase}/media?p=${encodeURIComponent(it.path)}`;
+      const card = document.createElement("div");
+      card.className = "img-card" + (it.id === activeImgId && lyricsState.mode === "image" ? " live" : "");
+      card.innerHTML = `
+        <div class="img-thumb-wrap">
+          <img src="${url}" alt="">
+          <span class="img-live-badge">EN VIVO</span>
+        </div>
+        <div class="img-card-foot">
+          <span class="img-card-name" title="${it.name}">${it.name}</span>
+          <button class="img-del-btn" title="Quitar de pre-cargados">&times;</button>
+        </div>`;
+      card.onclick = () => showImageOnTv(it);
+      card.querySelector(".img-del-btn").onclick = (ev) => {
+        ev.stopPropagation();
+        imagesDb = imagesDb.filter((x) => x.id !== it.id);
+        if (activeImgId === it.id) { activeImgId = null; lyricsState.imgPath = ""; }
+        post({ cmd: "saveImages", images: imagesDb });
+        renderImagesGallery();
+        if (state.svTab === "images") renderSideview();
+      };
+      grid.appendChild(card);
+    });
+  }
+
+  document.getElementById("btnAddImages").onclick = () => post({ cmd: "pickImages" });
+  document.getElementById("btnImgPrev").onclick = () => stepImage(-1);
+  document.getElementById("btnImgNext").onclick = () => stepImage(1);
+  document.getElementById("imgFitSel").onchange = (e) => { lyricsState.imgFit = e.target.value; pushLyricsState(); };
+  document.getElementById("imgAutoSel").onchange = (e) => {
+    if (imgAutoTimer) { clearInterval(imgAutoTimer); imgAutoTimer = null; }
+    const sec = parseInt(e.target.value, 10);
+    if (sec > 0) imgAutoTimer = setInterval(() => { if (lyricsState.mode === "image" && imagesDb.length > 1) stepImage(1); }, sec * 1000);
   };
 
   function renderSongList() {
@@ -1044,6 +1161,28 @@
       body.querySelectorAll("[data-amx-rm]").forEach((b) => b.onclick = () => {
         state.automixQueue.splice(parseInt(b.dataset.amxRm, 10), 1); renderSideview();
       });
+    } else if (state.svTab === "images") {
+      const gridHtml = imagesDb.length
+        ? `<div class="sv-img-grid">${imagesDb.map((it) => `
+            <div class="sv-img-card ${it.id === activeImgId && lyricsState.mode === "image" ? "live" : ""}" data-svimg="${it.id}" title="${it.name}">
+              <img src="${state.mediaBase}/media?p=${encodeURIComponent(it.path)}" alt="">
+              <div class="sv-iname">${it.name}</div>
+            </div>`).join("")}</div>`
+        : `<div class="sv-empty" style="height:120px"><div>Carga anuncios o im&aacute;genes<br>para proyectar con 1 clic</div></div>`;
+      body.innerHTML = `
+        <div class="amx-row" style="margin-bottom:6px">
+          <button class="hw-btn sm cyan-btn" style="flex:1" id="svAddImg">+ Cargar Im&aacute;genes</button>
+          <button class="hw-btn sm" id="svOpenImgStudio">Galer&iacute;a</button>
+        </div>
+        ${gridHtml}`;
+      document.getElementById("svAddImg").onclick = () => post({ cmd: "pickImages" });
+      document.getElementById("svOpenImgStudio").onclick = () => openImagesStudio();
+      body.querySelectorAll("[data-svimg]").forEach((el) => {
+        el.onclick = () => {
+          const item = imagesDb.find((x) => x.id === el.dataset.svimg);
+          if (item) showImageOnTv(item);
+        };
+      });
     } else {
       body.innerHTML = `<div class="sv-empty"><svg viewBox="0 0 24 24" width="38" height="38" fill="#464d59"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg><div>DRAG SONGS HERE FOR AUTOMIX<br>OR CLICK <strong>+</strong> ON ANY TRACK</div></div>`;
     }
@@ -1064,8 +1203,9 @@
         const msel = document.getElementById("monitorSel");
         msel.innerHTML = (m.monitors || ["Auto (HDMI / 2nd Monitor)"]).map((n, i) => `<option value="${i}">${n}</option>`).join("");
         songsDb = m.songs || [];
+        imagesDb = m.images || [];
         if (songsDb.length && !activeSongId) activeSongId = songsDb[0].id;
-        renderSongList(); renderSlides(); pushLyricsState();
+        renderSongList(); renderSlides(); renderImagesGallery(); pushLyricsState();
         const ft = document.getElementById("folderTree");
         ft.innerHTML = `<div class="ft-sec">Library</div>
           <div class="ft-item" data-dir="${m.folders.videos}">&#127916; Videos</div>
@@ -1109,10 +1249,16 @@
         }
       } else if (m.type === "videoOutState") {
         hdmiOpen = !!m.open;
-        for (const id of ["btnHdmiOut", "lsHdmiBtn"]) {
+        for (const id of ["btnHdmiOut", "lsHdmiBtn", "imgHdmiBtn"]) {
           const b = document.getElementById(id);
           if (b) { b.classList.toggle("active-cyan", hdmiOpen); b.textContent = hdmiOpen ? "HDMI ON" : (id === "btnHdmiOut" ? "HDMI" : "HDMI TV"); }
         }
+      } else if (m.type === "imagesPicked") {
+        const added = (m.items || []).map((it, i) => ({ id: `img_${Date.now()}_${i}`, name: it.name, path: it.path }));
+        imagesDb.push(...added);
+        post({ cmd: "saveImages", images: imagesDb });
+        renderImagesGallery();
+        if (state.svTab === "images") renderSideview();
       } else if (m.type === "bgPicked") {
         lyricsState.bgType = m.kind;
         lyricsState.bgMedia = m.path;

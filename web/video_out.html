@@ -6,8 +6,11 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100vw; height: 100vh; overflow: hidden; background: #000; cursor: none; }
-  #djStage, #bgLayer { position: fixed; inset: 0; background: #000; overflow: hidden; }
+  #djStage, #bgLayer, #imgStage { position: fixed; inset: 0; background: #000; overflow: hidden; }
   #djStage { z-index: 2; transition: opacity 0.3s ease; }
+  #imgStage { z-index: 4; opacity: 0; visibility: hidden; transition: opacity 0.35s ease; display: flex; align-items: center; justify-content: center; }
+  #imgStage.on { opacity: 1; visibility: visible; }
+  #slideImg { width: 100%; height: 100%; object-fit: contain; transition: opacity 0.28s ease; }
   #bgLayer { z-index: 1; }
   #djStage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
   #bgImg, #bgVid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; }
@@ -33,6 +36,7 @@
   <video id="v0" muted playsinline preload="auto"></video>
   <video id="v1" muted playsinline preload="auto"></video>
 </div>
+<div id="imgStage"><img id="slideImg" alt=""></div>
 <div id="scrim"></div>
 <div id="lyricsWrap"><div id="lyricsText"></div></div>
 <div id="blackout"></div>
@@ -41,6 +45,7 @@
   const vids = [document.getElementById("v0"), document.getElementById("v1")];
   const bgLayer = document.getElementById("bgLayer"), bgImg = document.getElementById("bgImg"), bgVid = document.getElementById("bgVid");
   const djStage = document.getElementById("djStage"), scrim = document.getElementById("scrim");
+  const imgStage = document.getElementById("imgStage"), slideImg = document.getElementById("slideImg");
   const lyricsWrap = document.getElementById("lyricsWrap"), lyricsText = document.getElementById("lyricsText");
 
   const st = {
@@ -77,11 +82,28 @@
     st.lyrics = { ...st.lyrics, ...ls };
     const L = st.lyrics;
 
-    // Layer visibility: dj | lyrics | overlay
+    // Layer visibility: dj | lyrics | overlay | image
     const showDj = (L.mode === "dj" || L.mode === "overlay");
     const showLyricsLayer = (L.mode === "lyrics" || L.mode === "overlay");
+    const showImgLayer = (L.mode === "image");
     djStage.style.opacity = showDj ? "1" : "0";
     djStage.style.visibility = showDj ? "visible" : "hidden";
+
+    // Pre-loaded Images / Announcements fullscreen layer
+    if (showImgLayer && L.imgPath) {
+      const url = `${st.mediaBase || window.location.origin}/media?p=${encodeURIComponent(L.imgPath)}`;
+      slideImg.style.objectFit = L.imgFit === "cover" ? "cover" : "contain";
+      if (slideImg.src !== url) {
+        slideImg.style.opacity = "0";
+        slideImg.onload = () => { slideImg.style.opacity = "1"; };
+        slideImg.src = url;
+      } else {
+        slideImg.style.opacity = "1";
+      }
+      imgStage.classList.add("on");
+    } else {
+      imgStage.classList.remove("on");
+    }
 
     // Lyrics background (only active when mode === "lyrics")
     if (L.mode === "lyrics") {

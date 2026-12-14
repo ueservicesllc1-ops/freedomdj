@@ -44,10 +44,10 @@ if (-not (Test-Path $PfxPath)) {
 
 function Sign-Binary([string]$file) {
   Write-Host "Signing $file ..."
-  & $signtool sign /fd SHA256 /f $PfxPath /p $PfxPassword /tr http://timestamp.digicert.com /td SHA256 /d "Freedom DJ Pro" /du "https://github.com/ueservicesllc1-ops/freedomdj" $file
+  & $signtool sign /fd SHA256 /f $PfxPath /p $PfxPassword /tr http://timestamp.digicert.com /td SHA256 /d "Freedom Studios" /du "https://github.com/ueservicesllc1-ops/freedomdj" $file
   if ($LASTEXITCODE -ne 0) {
     # Fallback without online timestamp if offline
-    & $signtool sign /fd SHA256 /f $PfxPath /p $PfxPassword /d "Freedom DJ Pro" $file
+    & $signtool sign /fd SHA256 /f $PfxPath /p $PfxPassword /d "Freedom Studios" $file
   }
 }
 
@@ -61,7 +61,7 @@ Write-Host "Compiling installer with Inno Setup 6..."
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
 
 # 5. Sign the final Windows Installer
-$setupExe = "$outDir\FreedomDJ_Pro_Setup_v1.0.0.exe"
+$setupExe = "$outDir\FreedomStudios_Setup_v1.0.0.exe"
 Sign-Binary $setupExe
 
 $sig = Get-AuthenticodeSignature $setupExe

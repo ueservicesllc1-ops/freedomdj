@@ -1,4 +1,4 @@
-#define MyAppName "Freedom DJ Pro"
+#define MyAppName "Freedom Studios"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "Freedom Labs"
 #define MyAppURL "https://github.com/ueservicesllc1-ops/freedomdj"
@@ -18,7 +18,7 @@ DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 LicenseFile=..\LICENSE
 OutputDir=output
-OutputBaseFilename=FreedomDJ_Pro_Setup_v{#MyAppVersion}
+OutputBaseFilename=FreedomStudios_Setup_v{#MyAppVersion}
 SetupIconFile=..\src\ui_web\freedomdj.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/max

@@ -361,7 +361,7 @@ struct Host {
     void prewarmVideoOutWindow() {
         if (videoHwnd || !wvEnv) return;
         videoHwnd = CreateWindowExW(
-            0, L"FreedomDJVideoOutClass", L"Freedom DJ - HDMI Video Output", WS_POPUP,
+            0, L"FreedomDJVideoOutClass", L"Freedom Studios - HDMI Video Output", WS_POPUP,
             0, 0, 1280, 720, nullptr, nullptr, hInst, nullptr);
         if (!videoHwnd) return;
         // Keep hidden until user clicks HDMI TV -> opens in <20ms!
@@ -987,7 +987,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
                      LoadCursor(nullptr, IDC_ARROW), CreateSolidBrush(RGB(0, 0, 0)), nullptr, L"FreedomDJVideoOutClass", appIcon };
     RegisterClassExW(&vwc);
 
-    HWND hwnd = CreateWindowW(wc.lpszClassName, L"Freedom DJ Pro", WS_OVERLAPPEDWINDOW,
+    HWND hwnd = CreateWindowW(wc.lpszClassName, L"Freedom Studios", WS_OVERLAPPEDWINDOW,
                               60, 40, 1440, 860, nullptr, nullptr, hInst, nullptr);
     DragAcceptFiles(hwnd, TRUE);
     ShowWindow(hwnd, nCmdShow);

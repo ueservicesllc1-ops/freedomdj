@@ -512,10 +512,11 @@
 
   [0, 1].forEach((d) => {
     const panel = document.getElementById(`deckPanel${d}`);
-    panel.addEventListener("dragover", (e) => { e.preventDefault(); panel.classList.add("drag-over"); });
+    panel.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; panel.classList.add("drag-over"); });
     panel.addEventListener("dragleave", () => panel.classList.remove("drag-over"));
     panel.addEventListener("drop", (e) => {
       e.preventDefault(); panel.classList.remove("drag-over");
+      document.body.classList.remove("is-dragging");
       const p = e.dataTransfer.getData("text/plain");
       if (p) post({ cmd: "load", deck: d, path: p });
     });
@@ -532,7 +533,18 @@
       const tr = document.createElement("tr");
       if (!it.isDir) {
         tr.draggable = true;
-        tr.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", it.path));
+        tr.addEventListener("dragstart", (e) => {
+          document.body.classList.add("is-dragging");
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", it.path);
+          const ghost = document.createElement("div");
+          ghost.className = "drag-ghost";
+          ghost.textContent = `\u270A ${it.title}`;
+          document.body.appendChild(ghost);
+          e.dataTransfer.setDragImage(ghost, 14, 14);
+          setTimeout(() => ghost.remove(), 0);
+        });
+        tr.addEventListener("dragend", () => document.body.classList.remove("is-dragging"));
       }
       tr.innerHTML = it.isDir
         ? `<td colspan="5" style="color:#f5c542;font-weight:600">&#128193; ${it.name}</td>`

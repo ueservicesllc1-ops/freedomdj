@@ -206,6 +206,48 @@ struct Host {
         });
     }
 
+    void prewarmVideoOutWindow() {
+        if (videoHwnd || !wvEnv) return;
+        videoHwnd = CreateWindowExW(
+            0, L"FreedomDJVideoOutClass", L"Freedom DJ - HDMI Video Output", WS_POPUP,
+            0, 0, 1280, 720, nullptr, nullptr, hInst, nullptr);
+        if (!videoHwnd) return;
+        // Keep hidden until user clicks HDMI TV -> opens in <20ms!
+        auto* ctrlH = makeCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
+            [this](HRESULT hr2, ICoreWebView2Controller* ctrl) -> HRESULT {
+                if (FAILED(hr2) || !ctrl) return hr2;
+                videoController = ctrl;
+                videoController->AddRef();
+                videoController->get_CoreWebView2(&videoWebview);
+                ICoreWebView2Settings* st = nullptr;
+                if (SUCCEEDED(videoWebview->get_Settings(&st)) && st) {
+                    st->put_IsStatusBarEnabled(FALSE);
+                    st->put_AreDefaultContextMenusEnabled(FALSE);
+                    st->Release();
+                }
+                RECT crc{}; GetClientRect(videoHwnd, &crc);
+                videoController->put_Bounds(crc);
+                EventRegistrationToken tok{};
+                auto* mh = makeCallback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
+                    [this](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                        LPWSTR raw = nullptr;
+                        if (SUCCEEDED(args->get_WebMessageAsJson(&raw)) && raw) {
+                            try {
+                                auto m = json::parse(wideToUtf8(raw));
+                                if (m.value("cmd", "") == "videoReady") sendVideoInit();
+                            } catch (...) {}
+                            CoTaskMemFree(raw);
+                        }
+                        return S_OK;
+                    });
+                videoWebview->add_WebMessageReceived(mh, &tok);
+                std::wstring url = utf8ToWide(server.baseUrl() + "/video_out.html");
+                videoWebview->Navigate(url.c_str());
+                return S_OK;
+            });
+        wvEnv->CreateCoreWebView2Controller(videoHwnd, ctrlH);
+    }
+
     void toggleVideoOut(bool open, int monitorOverride = -2) {
         if (monitorOverride != -2) selectedMonitor = monitorOverride;
         if (!open) {
@@ -220,7 +262,6 @@ struct Host {
         if (selectedMonitor >= 0 && selectedMonitor < int(mons.size())) {
             targetIdx = selectedMonitor;
         } else {
-            // Auto: pick the first external / HDMI (non-primary) monitor!
             for (int i = 0; i < int(mons.size()); ++i) {
                 if (!mons[i].primary) { targetIdx = i; break; }
             }
@@ -231,61 +272,22 @@ struct Host {
         DWORD style = WS_OVERLAPPEDWINDOW;
         if (useFullscreenOnHdmi) {
             rc = mons[targetIdx].rc;
-            style = WS_POPUP; // Borderless fullscreen directly on the church HDMI TV!
+            style = WS_POPUP;
         }
 
-        if (!videoHwnd) {
-            videoHwnd = CreateWindowExW(
-                useFullscreenOnHdmi ? WS_EX_TOPMOST : 0,
-                L"FreedomDJVideoOutClass", L"Freedom DJ - HDMI Video Output", style,
-                rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
-                nullptr, nullptr, hInst, nullptr);
-            if (wvEnv && videoHwnd) {
-                auto* ctrlH = makeCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
-                    [this](HRESULT hr2, ICoreWebView2Controller* ctrl) -> HRESULT {
-                        if (FAILED(hr2) || !ctrl) return hr2;
-                        videoController = ctrl;
-                        videoController->AddRef();
-                        videoController->get_CoreWebView2(&videoWebview);
-                        ICoreWebView2Settings* st = nullptr;
-                        if (SUCCEEDED(videoWebview->get_Settings(&st)) && st) {
-                            st->put_IsStatusBarEnabled(FALSE);
-                            st->put_AreDefaultContextMenusEnabled(FALSE);
-                            st->Release();
-                        }
-                        RECT crc{}; GetClientRect(videoHwnd, &crc);
-                        videoController->put_Bounds(crc);
-                        EventRegistrationToken tok{};
-                        auto* mh = makeCallback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
-                            [this](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
-                                LPWSTR raw = nullptr;
-                                if (SUCCEEDED(args->get_WebMessageAsJson(&raw)) && raw) {
-                                    try {
-                                        auto m = json::parse(wideToUtf8(raw));
-                                        if (m.value("cmd", "") == "videoReady") sendVideoInit();
-                                    } catch (...) {}
-                                    CoTaskMemFree(raw);
-                                }
-                                return S_OK;
-                            });
-                        videoWebview->add_WebMessageReceived(mh, &tok);
-                        std::wstring url = utf8ToWide(server.baseUrl() + "/video_out.html");
-                        videoWebview->Navigate(url.c_str());
-                        return S_OK;
-                    });
-                wvEnv->CreateCoreWebView2Controller(videoHwnd, ctrlH);
-            }
-        } else {
+        if (!videoHwnd) prewarmVideoOutWindow();
+        if (videoHwnd) {
             SetWindowLongW(videoHwnd, GWL_STYLE, style);
+            SetWindowLongW(videoHwnd, GWL_EXSTYLE, useFullscreenOnHdmi ? WS_EX_TOPMOST : 0);
             SetWindowPos(videoHwnd, useFullscreenOnHdmi ? HWND_TOPMOST : HWND_NOTOPMOST,
                          rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
             if (videoController) {
                 RECT crc{}; GetClientRect(videoHwnd, &crc);
                 videoController->put_Bounds(crc);
             }
+            ShowWindow(videoHwnd, SW_SHOW);
         }
 
-        ShowWindow(videoHwnd, SW_SHOW);
         videoOutVisible = true;
         sendVideoInit();
         std::string monLabel = (targetIdx >= 0 && useFullscreenOnHdmi) ? mons[targetIdx].label : "Windowed Preview (No 2nd HDMI detected)";
@@ -723,6 +725,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
 
                     std::wstring url = utf8ToWide(host.server.baseUrl() + "/index.html");
                     host.webview->Navigate(url.c_str());
+                    host.prewarmVideoOutWindow(); // Pre-warm hidden HDMI TV window so clicking HDMI TV is instant!
                     SetTimer(host.hwnd, 1, 16, nullptr); // 60 FPS telemetry timer
                     return S_OK;
                 });

@@ -819,21 +819,16 @@
     document.getElementById("activeSongTitle").textContent = song ? `${song.title} — ${song.artist || ""}` : "Selecciona una canción";
     grid.innerHTML = "";
 
-    // Default "Sin Letra" (clean black screen) card
+    // Default "Sin Letra" card: clears ONLY the lyrics text (keeps DJ Video in LETRAS+DJ mode, or keeps current background in LETRAS mode!)
     const noneSlide = document.createElement("div");
-    noneSlide.className = "slide-card" + (activeSlideIdx === -1 && !lyricsState.text && lyricsState.mode === "lyrics" ? " live" : "");
-    noneSlide.innerHTML = `<div class="slide-hdr tag-none">SIN LETRA</div><div class="none-icon-box">${NONE_ICON_SVG}<span>Sin Letra (Negro)</span></div>`;
+    noneSlide.className = "slide-card" + (activeSlideIdx === -1 && !lyricsState.text && (lyricsState.mode === "lyrics" || lyricsState.mode === "overlay") ? " live" : "");
+    noneSlide.innerHTML = `<div class="slide-hdr tag-none">SIN LETRA</div><div class="none-icon-box">${NONE_ICON_SVG}<span>Sin Letra</span></div>`;
     noneSlide.onclick = () => {
       activeSlideIdx = -1;
       lyricsState.text = "";
-      lyricsState.bgType = "gradient";
-      lyricsState.bgVal = "#000000";
-      lyricsState.bgMedia = "";
-      lyricsState.mode = "lyrics";
-      document.getElementById("bgMediaLabel").textContent = "Fondo: Negro (Sin Letra)";
+      if (lyricsState.mode !== "overlay") lyricsState.mode = "lyrics";
       pushLyricsState();
       renderSlides();
-      renderBgBinGrid();
     };
     grid.appendChild(noneSlide);
 

@@ -211,6 +211,18 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 .svt { background: #1d2026; color: #8c95a5; border: none; border-right: 1px solid #101216; padding: 5px; font-size: 10px; font-weight: 700; cursor: pointer; }
 .svt.active { background: #303642; color: #fff; }
 .smp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+#sideview-pane.drag-over { box-shadow: inset 0 0 0 2px #38e58c; }
+.amx-ctrl { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.amx-row { display: flex; gap: 4px; align-items: center; }
+.amx-status { font-size: 10px; color: #3ce08a; background: #101318; padding: 4px 6px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.amx-list { display: flex; flex-direction: column; gap: 3px; }
+.amx-item { display: flex; align-items: center; gap: 4px; background: #1e222a; border: 1px solid #2d3340; border-radius: 3px; padding: 4px 6px; font-size: 11px; }
+.amx-item .amx-num { color: #6e7787; font-size: 10px; min-width: 14px; }
+.amx-item .amx-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #dce3ee; }
+.amx-item button { background: #2c313c; border: none; color: #a8b2c2; border-radius: 2px; padding: 1px 5px; font-size: 10px; cursor: pointer; }
+.amx-item button:hover { background: #3f4656; color: #fff; }
+.ld-q { background: #2d3440; color: #c4ccd8; border: 1px solid #444d5c; border-radius: 2px; padding: 2px 5px; font-weight: 800; font-size: 10px; cursor: pointer; margin-left: 3px; }
+.ld-q:hover { background: #38e58c; color: #111; border-color: #38e58c; }
 
 #info-pane { width: 225px; display: flex; flex-direction: column; flex-shrink: 0; background: #181b20; }
 #infoBody { padding: 10px; display: flex; flex-direction: column; gap: 8px; }

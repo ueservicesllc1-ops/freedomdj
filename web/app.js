@@ -1206,8 +1206,11 @@
         renderBgBinGrid();
       }
     };
-    document.getElementById("btnCloudSync").onclick = () => window.FreedomCloud.pullAll();
-    setTimeout(() => window.FreedomCloud.init(), 600);
+    document.getElementById("btnCloudSync").onclick = () => {
+      window.FreedomCloud.pullAll();
+      post({ cmd: "fetchB2Manifest" });
+    };
+    setTimeout(() => { window.FreedomCloud.init(); post({ cmd: "fetchB2Manifest" }); }, 600);
   }
 
   // Browser + Drag & Drop onto Deck A / Deck B
@@ -1730,6 +1733,10 @@
           if (updLbl) updLbl.textContent = `Actualizado (v${m.current} — última versión en GitHub)`;
         } else {
           if (updLbl) updLbl.textContent = `No se pudo comprobar (${m.error || "sin conexión"})`;
+        }
+      } else if (m.type === "b2Manifest") {
+        if (window.FreedomCloud && window.FreedomCloud.onCloudBgCollections && Array.isArray(m.collections)) {
+          window.FreedomCloud.onCloudBgCollections(m.collections);
         }
       } else if (m.type === "updateProgress") {
         if (updLbl) updLbl.textContent = m.status || `Descargando ${m.pct}%...`;

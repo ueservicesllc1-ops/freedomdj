@@ -846,6 +846,18 @@ struct Host {
             std::string u = msg.value("url", pendingUpdateUrl);
             installUpdateAsync(u);
         }
+        else if (cmd == "fetchB2Manifest") {
+            std::string u = msg.value("url", "https://f005.backblazeb2.com/file/freedomdj/backgrounds_manifest.json");
+            std::thread([this, u]() {
+                std::string raw = fdj_updater::fetchUrlString(u);
+                if (!raw.empty()) {
+                    try {
+                        auto j = json::parse(raw);
+                        if (j.is_array()) queueUiMsg({{"type", "b2Manifest"}, {"collections", j}});
+                    } catch (...) {}
+                }
+            }).detach();
+        }
         else if (cmd == "applyAudio") {
             startAudio(msg.value("dev", 0), msg.value("buf", 256u), msg.value("split", false));
         }

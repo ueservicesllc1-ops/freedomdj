@@ -180,4 +180,32 @@ inline bool downloadFile(const std::string& url, const std::wstring& destPath, s
     return success;
 }
 
+inline std::string fetchUrlString(const std::string& url) {
+    std::wstring wurl = toWide(url);
+    URL_COMPONENTS uc{}; uc.dwStructSize = sizeof(uc);
+    wchar_t host[256] = {}, pathBuf[2048] = {};
+    uc.lpszHostName = host; uc.dwHostNameLength = 256;
+    uc.lpszUrlPath = pathBuf; uc.dwUrlPathLength = 2048;
+    if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc)) return {};
+    HINTERNET hSess = WinHttpOpen(L"FreedomDJ-Pro/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
+    if (!hSess) return {};
+    HINTERNET hConn = WinHttpConnect(hSess, host, uc.nPort, 0);
+    if (!hConn) { WinHttpCloseHandle(hSess); return {}; }
+    DWORD flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
+    HINTERNET hReq = WinHttpOpenRequest(hConn, L"GET", pathBuf, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+    std::string body;
+    if (hReq && WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) && WinHttpReceiveResponse(hReq, nullptr)) {
+        DWORD avail = 0;
+        while (WinHttpQueryDataAvailable(hReq, &avail) && avail > 0) {
+            std::string chunk(avail, '\0');
+            DWORD read = 0;
+            if (WinHttpReadData(hReq, chunk.data(), avail, &read) && read > 0) body.append(chunk.data(), read);
+        }
+    }
+    if (hReq) WinHttpCloseHandle(hReq);
+    WinHttpCloseHandle(hConn);
+    WinHttpCloseHandle(hSess);
+    return body;
+}
+
 } // namespace fdj_updater

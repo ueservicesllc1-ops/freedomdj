@@ -421,15 +421,18 @@
   </div>
 
   <div class="ls-body">
-    <!-- Left: Song Database -->
+    <!-- Left: Song Database organized by Artist Collections + Search -->
     <aside class="ls-col ls-songs">
       <div class="ls-col-hdr">
-        <span>BASE DE DATOS DE CANCIONES</span>
+        <span>CANCIONES POR ARTISTA</span>
         <button class="hw-btn sm cyan-btn" id="btnNewSong">+ Nueva</button>
       </div>
       <div style="padding:6px">
-        <input type="text" id="songSearch" class="ls-input" placeholder="Buscar canción o letra...">
+        <input type="text" id="songSearch" class="ls-input" placeholder="Buscar canci&oacute;n, artista o letra...">
       </div>
+      <div class="ls-artist-hdr">CARPETAS DE ARTISTAS</div>
+      <div id="artistFolders" class="ls-artist-folders"></div>
+      <div class="ls-artist-hdr" id="artistSongsHdr">CANCIONES</div>
       <div id="songList" class="ls-song-list"></div>
     </aside>
 

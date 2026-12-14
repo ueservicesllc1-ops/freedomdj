@@ -549,7 +549,7 @@
     imgPath: "",
     imgFit: "contain"
   };
-  let songsDb = [], activeSongId = null, activeSlideIdx = -1, editingSongId = null;
+  let songsDb = [], activeSongId = null, activeArtist = "__ALL__", activeSlideIdx = -1, editingSongId = null;
   let imagesDb = [], activeImgId = null, imgAutoTimer = null;
   let bgCollections = [], activeBgColId = null;
 
@@ -729,15 +729,42 @@
     if (sec > 0) imgAutoTimer = setInterval(() => { if (lyricsState.mode === "image" && imagesDb.length > 1) stepImage(1); }, sec * 1000);
   };
 
+  function renderArtistFolders() {
+    const wrap = document.getElementById("artistFolders");
+    if (!wrap) return;
+    const counts = new Map();
+    for (const s of songsDb) {
+      const art = (s.artist || "Sin Artista").trim() || "Sin Artista";
+      counts.set(art, (counts.get(art) || 0) + 1);
+    }
+    const artists = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b));
+    if (activeArtist !== "__ALL__" && !counts.has(activeArtist)) activeArtist = "__ALL__";
+
+    wrap.innerHTML = "";
+    const addFolder = (key, icon, label, cnt) => {
+      const el = document.createElement("div");
+      el.className = "art-folder" + (activeArtist === key ? " active" : "");
+      el.innerHTML = `<span>${icon}</span><span class="af-name">${label}</span><span class="af-cnt">${cnt}</span>`;
+      el.onclick = () => { activeArtist = key; renderArtistFolders(); renderSongList(); };
+      wrap.appendChild(el);
+    };
+    addFolder("__ALL__", "&#128218;", "Todos los Artistas", songsDb.length);
+    for (const art of artists) addFolder(art, "&#128193;", art, counts.get(art));
+  }
+
   function renderSongList() {
-    const q = (document.getElementById("songSearch").value || "").toLowerCase();
+    const q = (document.getElementById("songSearch").value || "").toLowerCase().trim();
     const wrap = document.getElementById("songList");
+    const hdr = document.getElementById("artistSongsHdr");
+    if (hdr) hdr.textContent = q ? `RESULTADOS: "${q.toUpperCase()}"` : (activeArtist === "__ALL__" ? "TODAS LAS CANCIONES" : `CANCIONES — ${activeArtist.toUpperCase()}`);
     wrap.innerHTML = "";
     for (const s of songsDb) {
-      if (q && !(s.title.toLowerCase().includes(q) || (s.artist || "").toLowerCase().includes(q) || (s.raw || "").toLowerCase().includes(q))) continue;
+      const art = (s.artist || "Sin Artista").trim() || "Sin Artista";
+      if (!q && activeArtist !== "__ALL__" && art !== activeArtist) continue;
+      if (q && !(s.title.toLowerCase().includes(q) || art.toLowerCase().includes(q) || (s.raw || "").toLowerCase().includes(q))) continue;
       const div = document.createElement("div");
       div.className = "ls-song-item" + (s.id === activeSongId ? " active" : "");
-      div.innerHTML = `<div class="st">${s.title}</div><div class="sa">${s.artist || "Sin autor"}</div>`;
+      div.innerHTML = `<div class="st">${s.title}</div><div class="sa">${art}</div>`;
       div.onclick = () => { activeSongId = s.id; activeSlideIdx = -1; renderSongList(); renderSlides(); };
       wrap.appendChild(div);
     }
@@ -795,7 +822,7 @@
     editingSongId = null;
     document.getElementById("songEdHdr").textContent = "NUEVA CANCIÓN";
     document.getElementById("edTitle").value = "";
-    document.getElementById("edArtist").value = "";
+    document.getElementById("edArtist").value = activeArtist !== "__ALL__" ? activeArtist : "";
     document.getElementById("edRaw").value = "[Verso 1]\n\n\n[Coro]\n";
     edModal.classList.remove("hidden");
   };
@@ -814,7 +841,7 @@
     songsDb = songsDb.filter((x) => x.id !== activeSongId);
     activeSongId = songsDb[0] ? songsDb[0].id : null;
     post({ cmd: "saveSongs", songs: songsDb });
-    renderSongList(); renderSlides();
+    renderArtistFolders(); renderSongList(); renderSlides();
   };
   document.getElementById("closeSongEd").onclick = () => edModal.classList.add("hidden");
   document.getElementById("btnCancelSong").onclick = () => edModal.classList.add("hidden");
@@ -832,7 +859,7 @@
     }
     post({ cmd: "saveSongs", songs: songsDb });
     edModal.classList.add("hidden");
-    renderSongList(); renderSlides();
+    renderArtistFolders(); renderSongList(); renderSlides();
   };
 
   // Style & Background controls
@@ -1366,7 +1393,7 @@
         bgCollections = m.bgCollections || [];
         if (songsDb.length && !activeSongId) activeSongId = songsDb[0].id;
         if (bgCollections.length && !activeBgColId) activeBgColId = bgCollections[0].id;
-        renderSongList(); renderSlides(); renderImagesGallery(); renderBgCollections(); renderBgBinGrid(); pushLyricsState();
+        renderArtistFolders(); renderSongList(); renderSlides(); renderImagesGallery(); renderBgCollections(); renderBgBinGrid(); pushLyricsState();
         const ft = document.getElementById("folderTree");
         ft.innerHTML = `<div class="ft-sec">Library</div>
           <div class="ft-item" data-dir="${m.folders.videos}">&#127916; Videos</div>

@@ -515,15 +515,188 @@
     post({ cmd: "toggleVideoOut", open: !hdmiOpen, monitor: monVal });
   };
   document.getElementById("btnHdmiOut").addEventListener("click", toggleHdmi);
+  document.getElementById("lsHdmiBtn").addEventListener("click", toggleHdmi);
   document.getElementById("vidStage").addEventListener("click", toggleHdmi);
-  document.getElementById("btnBlackout").addEventListener("click", (e) => {
+  const toggleBlackout = () => {
     blackoutOn = !blackoutOn;
-    e.target.classList.toggle("active-red", blackoutOn);
+    document.getElementById("btnBlackout").classList.toggle("active-red", blackoutOn);
+    document.getElementById("lsBlackout").classList.toggle("active-red", blackoutOn);
     post({ cmd: "blackout", on: blackoutOn });
-  });
+  };
+  document.getElementById("btnBlackout").addEventListener("click", toggleBlackout);
+  document.getElementById("lsBlackout").addEventListener("click", toggleBlackout);
   document.getElementById("monitorSel").addEventListener("change", (e) => {
     if (hdmiOpen) post({ cmd: "toggleVideoOut", open: true, monitor: parseInt(e.target.value, 10) - 1 });
   });
+
+  // ---- Worship Lyrics & Presentation Studio ----
+  const lyricsState = {
+    mode: "dj", // dj | lyrics | overlay
+    text: "",
+    bgType: "gradient",
+    bgVal: "linear-gradient(135deg,#0b1c36,#1a0b2e,#090d16)",
+    bgMedia: "",
+    scrim: 0.35,
+    font: "Segoe UI",
+    size: 5.2,
+    color: "#ffffff",
+    upper: false,
+    pos: "center",
+    anim: "fade"
+  };
+  let songsDb = [], activeSongId = null, activeSlideIdx = -1, editingSongId = null;
+
+  function parseSlides(raw) {
+    return (raw || "").split(/\n\s*\n/).map((blk, i) => {
+      const lines = blk.trim().split("\n");
+      let label = `Slide ${i + 1}`, body = blk.trim();
+      if (lines[0] && /^\[.+\]$/.test(lines[0].trim())) {
+        label = lines[0].trim().slice(1, -1);
+        body = lines.slice(1).join("\n").trim();
+      }
+      return { label, body };
+    }).filter((s) => s.body.length > 0);
+  }
+
+  function pushLyricsState() {
+    post({ cmd: "lyricsState", state: lyricsState });
+    const srcBtn = document.getElementById("btnSrcMode");
+    srcBtn.textContent = lyricsState.mode === "dj" ? "TV:DJ" : (lyricsState.mode === "lyrics" ? "TV:LETRA" : "TV:MIX");
+    srcBtn.classList.toggle("active-cyan", lyricsState.mode === "dj");
+    srcBtn.classList.toggle("active-amber", lyricsState.mode !== "dj");
+    document.querySelectorAll("[data-lmode]").forEach((b) => b.classList.toggle("active-cyan", b.dataset.lmode === lyricsState.mode));
+  }
+
+  document.getElementById("btnSrcMode").onclick = () => {
+    const order = ["dj", "lyrics", "overlay"];
+    lyricsState.mode = order[(order.indexOf(lyricsState.mode) + 1) % 3];
+    pushLyricsState();
+  };
+  document.querySelectorAll("[data-lmode]").forEach((b) => {
+    b.onclick = () => { lyricsState.mode = b.dataset.lmode; pushLyricsState(); };
+  });
+  document.getElementById("lsClearTxt").onclick = () => {
+    lyricsState.text = ""; activeSlideIdx = -1; pushLyricsState(); renderSlides();
+  };
+
+  const lsStudio = document.getElementById("lyricsStudio");
+  document.getElementById("btnLyricsStudio").onclick = () => {
+    lsStudio.classList.toggle("hidden");
+    document.getElementById("btnLyricsStudio").classList.toggle("active", !lsStudio.classList.contains("hidden"));
+  };
+  document.getElementById("closeLyricsStudio").onclick = () => {
+    lsStudio.classList.add("hidden");
+    document.getElementById("btnLyricsStudio").classList.remove("active");
+  };
+
+  function renderSongList() {
+    const q = (document.getElementById("songSearch").value || "").toLowerCase();
+    const wrap = document.getElementById("songList");
+    wrap.innerHTML = "";
+    for (const s of songsDb) {
+      if (q && !(s.title.toLowerCase().includes(q) || (s.artist || "").toLowerCase().includes(q) || (s.raw || "").toLowerCase().includes(q))) continue;
+      const div = document.createElement("div");
+      div.className = "ls-song-item" + (s.id === activeSongId ? " active" : "");
+      div.innerHTML = `<div class="st">${s.title}</div><div class="sa">${s.artist || "Sin autor"}</div>`;
+      div.onclick = () => { activeSongId = s.id; activeSlideIdx = -1; renderSongList(); renderSlides(); };
+      wrap.appendChild(div);
+    }
+  }
+
+  function renderSlides() {
+    const grid = document.getElementById("slideGrid");
+    const song = songsDb.find((x) => x.id === activeSongId);
+    document.getElementById("activeSongTitle").textContent = song ? `${song.title} — ${song.artist || ""}` : "Selecciona una canción";
+    grid.innerHTML = "";
+    if (!song) return;
+    const slides = parseSlides(song.raw);
+    slides.forEach((sl, i) => {
+      const card = document.createElement("div");
+      card.className = "slide-card" + (i === activeSlideIdx ? " live" : "");
+      const low = sl.label.toLowerCase();
+      const tagCls = low.includes("coro") ? "tag-coro" : (low.includes("puente") || low.includes("bridge") ? "tag-puente" : "");
+      card.innerHTML = `<div class="slide-hdr ${tagCls}">${sl.label}</div><div class="slide-txt"></div>`;
+      card.querySelector(".slide-txt").textContent = sl.body;
+      card.onclick = () => {
+        activeSlideIdx = i;
+        lyricsState.text = sl.body;
+        if (lyricsState.mode === "dj") lyricsState.mode = "lyrics"; // auto-switch TV to Lyrics when clicking a slide!
+        pushLyricsState();
+        renderSlides();
+      };
+      grid.appendChild(card);
+    });
+  }
+
+  document.getElementById("songSearch").oninput = renderSongList;
+
+  // Song Editor Modal
+  const edModal = document.getElementById("songEditorModal");
+  document.getElementById("btnNewSong").onclick = () => {
+    editingSongId = null;
+    document.getElementById("songEdHdr").textContent = "NUEVA CANCIÓN";
+    document.getElementById("edTitle").value = "";
+    document.getElementById("edArtist").value = "";
+    document.getElementById("edRaw").value = "[Verso 1]\n\n\n[Coro]\n";
+    edModal.classList.remove("hidden");
+  };
+  document.getElementById("btnEditSong").onclick = () => {
+    const s = songsDb.find((x) => x.id === activeSongId);
+    if (!s) return;
+    editingSongId = s.id;
+    document.getElementById("songEdHdr").textContent = "EDITAR CANCIÓN";
+    document.getElementById("edTitle").value = s.title;
+    document.getElementById("edArtist").value = s.artist || "";
+    document.getElementById("edRaw").value = s.raw || "";
+    edModal.classList.remove("hidden");
+  };
+  document.getElementById("btnDelSong").onclick = () => {
+    if (!activeSongId) return;
+    songsDb = songsDb.filter((x) => x.id !== activeSongId);
+    activeSongId = songsDb[0] ? songsDb[0].id : null;
+    post({ cmd: "saveSongs", songs: songsDb });
+    renderSongList(); renderSlides();
+  };
+  document.getElementById("closeSongEd").onclick = () => edModal.classList.add("hidden");
+  document.getElementById("btnCancelSong").onclick = () => edModal.classList.add("hidden");
+  document.getElementById("btnSaveSong").onclick = () => {
+    const title = document.getElementById("edTitle").value.trim() || "Sin Título";
+    const artist = document.getElementById("edArtist").value.trim();
+    const raw = document.getElementById("edRaw").value;
+    if (editingSongId) {
+      const s = songsDb.find((x) => x.id === editingSongId);
+      if (s) { s.title = title; s.artist = artist; s.raw = raw; }
+    } else {
+      const id = "s_" + Date.now();
+      songsDb.unshift({ id, title, artist, raw });
+      activeSongId = id;
+    }
+    post({ cmd: "saveSongs", songs: songsDb });
+    edModal.classList.add("hidden");
+    renderSongList(); renderSlides();
+  };
+
+  // Style & Background controls
+  document.querySelectorAll(".bg-swatch").forEach((b) => {
+    b.onclick = () => {
+      lyricsState.bgType = "gradient"; lyricsState.bgVal = b.dataset.bg; lyricsState.bgMedia = "";
+      document.getElementById("bgMediaLabel").textContent = `Fondo: ${b.title}`;
+      pushLyricsState();
+    };
+  });
+  document.getElementById("btnPickImg").onclick = () => post({ cmd: "pickBgImage" });
+  document.getElementById("btnPickVid").onclick = () => post({ cmd: "pickBgVideo" });
+  document.getElementById("scrimRng").oninput = (e) => {
+    lyricsState.scrim = parseFloat(e.target.value);
+    document.getElementById("scrimVal").textContent = Math.round(lyricsState.scrim * 100);
+    pushLyricsState();
+  };
+  document.getElementById("lsFont").onchange = (e) => { lyricsState.font = e.target.value; pushLyricsState(); };
+  document.getElementById("lsSize").oninput = (e) => { lyricsState.size = parseFloat(e.target.value); pushLyricsState(); };
+  document.getElementById("lsColor").oninput = (e) => { lyricsState.color = e.target.value; pushLyricsState(); };
+  document.getElementById("lsPos").onchange = (e) => { lyricsState.pos = e.target.value; pushLyricsState(); };
+  document.getElementById("lsAnim").onchange = (e) => { lyricsState.anim = e.target.value; pushLyricsState(); };
+  document.getElementById("lsUpper").onchange = (e) => { lyricsState.upper = e.target.checked; pushLyricsState(); };
 
   // Settings Modal
   const modal = document.getElementById("settingsModal");
@@ -895,6 +1068,9 @@
         sel.innerHTML = m.audioDevices.map((n, i) => `<option value="${i}">${n}</option>`).join("");
         const msel = document.getElementById("monitorSel");
         msel.innerHTML = (m.monitors || ["Auto (HDMI / 2nd Monitor)"]).map((n, i) => `<option value="${i}">${n}</option>`).join("");
+        songsDb = m.songs || [];
+        if (songsDb.length && !activeSongId) activeSongId = songsDb[0].id;
+        renderSongList(); renderSlides(); pushLyricsState();
         const ft = document.getElementById("folderTree");
         ft.innerHTML = `<div class="ft-sec">Library</div>
           <div class="ft-item" data-dir="${m.folders.videos}">&#127916; Videos</div>
@@ -938,9 +1114,15 @@
         }
       } else if (m.type === "videoOutState") {
         hdmiOpen = !!m.open;
-        const b = document.getElementById("btnHdmiOut");
-        b.classList.toggle("active-cyan", hdmiOpen);
-        b.textContent = hdmiOpen ? "HDMI ON" : "HDMI TV";
+        for (const id of ["btnHdmiOut", "lsHdmiBtn"]) {
+          const b = document.getElementById(id);
+          if (b) { b.classList.toggle("active-cyan", hdmiOpen); b.textContent = hdmiOpen ? "HDMI ON" : (id === "btnHdmiOut" ? "HDMI" : "HDMI TV"); }
+        }
+      } else if (m.type === "bgPicked") {
+        lyricsState.bgType = m.kind;
+        lyricsState.bgMedia = m.path;
+        document.getElementById("bgMediaLabel").textContent = `${m.kind === "video" ? "Video" : "Imagen"}: ${m.path.split(/[\\/]/).pop()}`;
+        pushLyricsState();
       } else if (m.type === "audioStatus") {
         document.getElementById("modalAudioStatus").textContent = m.text;
       } else if (m.type === "tick") {

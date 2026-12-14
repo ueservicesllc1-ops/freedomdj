@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -79,17 +80,21 @@ std::string knownFolderUtf8(REFKNOWNFOLDERID id) {
     return "C:\\";
 }
 
-std::string openFileDialogUtf8(HWND owner) {
+std::string openCustomDialogUtf8(HWND owner, const wchar_t* filter) {
     wchar_t file[MAX_PATH] = {};
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = owner;
-    ofn.lpstrFilter = L"Audio & Video\0*.mp3;*.wav;*.flac;*.mp4;*.mov;*.m4v;*.m4a;*.aac;*.wmv;*.mkv;*.webm\0All Files\0*.*\0";
+    ofn.lpstrFilter = filter;
     ofn.lpstrFile = file;
     ofn.nMaxFile = MAX_PATH;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (GetOpenFileNameW(&ofn)) return wideToUtf8(file);
     return {};
+}
+
+std::string openFileDialogUtf8(HWND owner) {
+    return openCustomDialogUtf8(owner, L"Audio & Video\0*.mp3;*.wav;*.flac;*.mp4;*.mov;*.m4v;*.m4a;*.aac;*.wmv;*.mkv;*.webm\0All Files\0*.*\0");
 }
 
 // Minimal COM callback helper (no WRL/ATL dependency)
@@ -164,6 +169,20 @@ struct Host {
     float curXf = 0.5f;
     std::string curTransition = "fade";
     bool curBlackout = false;
+    json curLyricsState = {
+        {"mode", "dj"},
+        {"text", ""},
+        {"bgType", "gradient"},
+        {"bgVal", "linear-gradient(135deg, #0b1c36 0%, #1a0b2e 50%, #090d16 100%)"},
+        {"bgMedia", ""},
+        {"scrim", 0.35},
+        {"font", "Segoe UI"},
+        {"size", 5.2},
+        {"color", "#ffffff"},
+        {"upper", false},
+        {"pos", "center"},
+        {"anim", "fade"}
+    };
     std::array<bool, 2> deckIsVideo{false, false};
 
     fdj::Engine engine;
@@ -204,6 +223,7 @@ struct Host {
             {"xf", curXf},
             {"transition", curTransition},
             {"blackout", curBlackout},
+            {"lyricsState", curLyricsState},
             {"decks", dks}
         });
     }
@@ -434,6 +454,35 @@ struct Host {
         });
     }
 
+    json loadSongsDb() {
+        std::ifstream in("d:/freedomdj/freedomdj_songs.json");
+        if (in) {
+            try { json j; in >> j; if (j.is_array()) return j; } catch (...) {}
+        }
+        // Starter worship songs so the user can test immediately
+        json starter = json::array({
+            {
+                {"id", "s1"},
+                {"title", "Levanto Mis Manos"},
+                {"artist", "Samuel Hernandez"},
+                {"raw", "[Verso 1]\nLevanto mis manos\nAunque no tenga fuerzas\n\n[Verso 2]\nLevanto mis manos\nAunque tenga mil problemas\n\n[Coro]\nCuando levanto mis manos\nComienzo a sentir\nUna unción que me hace cantar\n\n[Coro 2]\nCuando levanto mis manos\nComienzo a sentir el fuego"}
+            },
+            {
+                {"id", "s2"},
+                {"title", "Santo Por Siempre"},
+                {"artist", "Adoración"},
+                {"raw", "[Verso 1]\nMil generaciones\nSe postran a adorarte\nLe cantan al Cordero que venció\n\n[Coro]\nLos ángeles claman Santo\nToda la creación clama Santo\nExaltado eres Tú\nSanto por siempre\n\n[Puente]\nTu nombre es más alto\nTu nombre es más grande\nTu nombre sobre todo está"}
+            }
+        });
+        saveSongsDb(starter);
+        return starter;
+    }
+
+    void saveSongsDb(const json& songs) {
+        std::ofstream out("d:/freedomdj/freedomdj_songs.json", std::ios::trunc);
+        if (out) out << songs.dump(2);
+    }
+
     void sendInit() {
         json drives = json::array();
         DWORD mask = GetLogicalDrives();
@@ -467,6 +516,7 @@ struct Host {
             {"audioStatus", audioStatus},
             {"audioOk", audioOk},
             {"monitors", monsJ},
+            {"songs", loadSongsDb()},
             {"samplerPads", pads}
         });
         sendDirListing(videosDir);
@@ -522,6 +572,23 @@ struct Host {
         }
         else if (cmd == "toggleVideoOut") {
             toggleVideoOut(msg.value("open", !videoOutVisible), msg.value("monitor", -2));
+        }
+        else if (cmd == "saveSongs") {
+            if (msg.contains("songs") && msg["songs"].is_array()) saveSongsDb(msg["songs"]);
+        }
+        else if (cmd == "lyricsState") {
+            if (msg.contains("state") && msg["state"].is_object()) {
+                curLyricsState = msg["state"];
+                postVideoJson({{"type", "lyricsState"}, {"state", curLyricsState}});
+            }
+        }
+        else if (cmd == "pickBgImage") {
+            auto p = openCustomDialogUtf8(hwnd, L"Images (*.jpg;*.png;*.webp;*.bmp)\0*.jpg;*.jpeg;*.png;*.webp;*.bmp\0All Files\0*.*\0");
+            if (!p.empty()) postJson({{"type", "bgPicked"}, {"kind", "image"}, {"path", p}});
+        }
+        else if (cmd == "pickBgVideo") {
+            auto p = openCustomDialogUtf8(hwnd, L"Videos (*.mp4;*.webm;*.mov)\0*.mp4;*.webm;*.mov;*.m4v\0All Files\0*.*\0");
+            if (!p.empty()) postJson({{"type", "bgPicked"}, {"kind", "video"}, {"path", p}});
         }
         else if (cmd == "xfCurve")    engine.setCrossfaderCurve(fdj::CrossfaderCurve(msg.value("val", 0)));
         else if (cmd == "eq") {

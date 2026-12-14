@@ -261,6 +261,44 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 .modal-status { font-size: 11px; color: #3ce08a; padding: 5px 8px; background: #101216; border-radius: 3px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 
+/* WORSHIP LYRICS & PRESENTATION STUDIO */
+.lyrics-tab-btn { background: linear-gradient(180deg, #52348c, #372163); color: #efe6ff; border-color: #7c58c4; }
+.lyrics-tab-btn:hover, .lyrics-tab-btn.active { background: linear-gradient(180deg, #6e46ba, #4b2d86); color: #fff; }
+.lyrics-studio { position: fixed; top: 36px; left: 0; right: 0; bottom: 0; background: #121419; z-index: 60; display: flex; flex-direction: column; }
+.lyrics-studio.hidden { display: none; }
+.ls-bar { height: 42px; background: #1d2027; border-bottom: 1px solid #0b0d10; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; flex-shrink: 0; }
+.ls-bar-left, .ls-bar-right { display: flex; align-items: center; gap: 7px; }
+.ls-sep { color: #3a404c; }
+.ls-body { flex: 1; display: flex; min-height: 0; }
+.ls-col { display: flex; flex-direction: column; border-right: 1px solid #0b0d10; min-height: 0; }
+.ls-col-hdr { height: 32px; background: #22262e; border-bottom: 1px solid #101216; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; color: #b5bfd0; flex-shrink: 0; }
+.ls-songs { width: 280px; background: #15181e; flex-shrink: 0; }
+.ls-slides { flex: 1; background: #111318; }
+.ls-style { width: 270px; background: #161920; border-right: none; flex-shrink: 0; }
+.ls-input { width: 100%; background: #0d0f13; border: 1px solid #353b47; color: #fff; border-radius: 3px; padding: 5px 8px; font-size: 12px; outline: none; }
+.ls-textarea { width: 100%; background: #0d0f13; border: 1px solid #353b47; color: #eef3fa; border-radius: 4px; padding: 8px; font-family: "Segoe UI", sans-serif; font-size: 12px; resize: vertical; outline: none; line-height: 1.45; }
+.ls-song-list { flex: 1; overflow-y: auto; padding: 4px 6px; display: flex; flex-direction: column; gap: 3px; }
+.ls-song-item { padding: 8px 10px; background: #1d2129; border: 1px solid #2b313d; border-radius: 4px; cursor: pointer; }
+.ls-song-item:hover { background: #262c38; }
+.ls-song-item.active { background: #25364a; border-color: #22b2ea; }
+.ls-song-item .st { font-weight: 700; color: #eef3fa; font-size: 12px; }
+.ls-song-item .sa { font-size: 10px; color: #8b95a6; margin-top: 2px; }
+.ls-slide-grid { flex: 1; overflow-y: auto; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; align-content: start; }
+.slide-card { background: #1b1f27; border: 2px solid #2e3440; border-radius: 6px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; min-height: 112px; transition: transform 0.08s, border-color 0.12s; }
+.slide-card:hover { transform: translateY(-1px); border-color: #5b667a; }
+.slide-card.live { border-color: #ff4455; box-shadow: 0 0 14px rgba(255,68,85,0.45); }
+.slide-hdr { padding: 4px 8px; font-size: 10px; font-weight: 800; letter-spacing: 0.5px; color: #fff; background: #1b6ca8; }
+.slide-hdr.tag-coro { background: #c43c2b; }
+.slide-hdr.tag-puente { background: #6b3fa0; }
+.slide-txt { padding: 10px; font-size: 12px; color: #e5ebf5; text-align: center; white-space: pre-wrap; flex: 1; display: flex; align-items: center; justify-content: center; line-height: 1.35; }
+.ls-style-body { padding: 12px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; }
+.ls-style-body label { font-size: 10px; font-weight: 700; color: #9ea8b8; }
+.bg-presets { display: flex; gap: 6px; }
+.bg-swatch { flex: 1; height: 28px; border-radius: 4px; border: 2px solid #3c4352; cursor: pointer; }
+.bg-swatch:hover { border-color: #fff; }
+.ls-row { display: flex; gap: 6px; align-items: center; }
+.ls-hint { font-size: 10px; color: #67d4ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* SCROLLBAR */
 ::-webkit-scrollbar { width: 7px; height: 7px; }
 ::-webkit-scrollbar-track { background: #111318; }

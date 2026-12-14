@@ -23,6 +23,7 @@
       <span class="tb-meta" id="audioBadge">AUDIO: 48.0kHz</span>
       <button class="tb-pill" id="btnSandbox">SANDBOX</button>
       <button class="tb-pill" id="btnRec">REC</button>
+      <button class="tb-pill lyrics-tab-btn" id="btnLyricsStudio">LETRAS / CULTO</button>
     </div>
 
     <div class="tb-center">
@@ -168,7 +169,7 @@
         </div>
       </div>
 
-      <!-- Transition + HDMI TV Out + Blackout + Stems/EQ -->
+      <!-- Transition + HDMI TV Out + Source Switcher + Blackout + Stems/EQ -->
       <div class="mix-trans-row">
         <select id="transSel" class="dark-sel sm-sel" title="Video Transition">
           <option value="fade">FADE</option>
@@ -179,7 +180,8 @@
           <option value="zoom">ZOOM</option>
           <option value="satellite">SATELLITE</option>
         </select>
-        <button class="hw-btn stem-toggle" id="btnHdmiOut" title="Send video to HDMI 2nd TV / Projector">HDMI TV</button>
+        <button class="hw-btn stem-toggle" id="btnHdmiOut" title="Send video to HDMI 2nd TV / Projector">HDMI</button>
+        <button class="hw-btn stem-toggle active-cyan" id="btnSrcMode" title="Switch TV: DJ Video -> Letras -> Letras+DJ">TV:DJ</button>
         <button class="hw-btn stem-toggle" id="btnBlackout" title="Fade HDMI TV to Black">BLK</button>
         <button class="hw-btn stem-toggle" id="btnStems">EQ</button>
       </div>
@@ -384,6 +386,120 @@
       </div>
     </aside>
   </section>
+</div>
+
+<!-- WORSHIP LYRICS & PRESENTATION STUDIO (ProPresenter / EasyWorship / FreeShow style) -->
+<div id="lyricsStudio" class="lyrics-studio hidden">
+  <div class="ls-bar">
+    <div class="ls-bar-left">
+      <strong style="color:#fff;letter-spacing:1px">MODO LETRAS / PROYECCIÓN</strong>
+      <span class="ls-sep">|</span>
+      <span style="font-size:11px;color:#8b94a3">SALIDA HDMI:</span>
+      <button class="hw-btn sm" data-lmode="dj" id="lmDj">DJ VIDEO</button>
+      <button class="hw-btn sm" data-lmode="lyrics" id="lmLyrics">LETRAS</button>
+      <button class="hw-btn sm" data-lmode="overlay" id="lmOverlay">LETRAS + DJ</button>
+      <button class="hw-btn sm" id="lsClearTxt">CLEAR TEXTO</button>
+      <button class="hw-btn sm" id="lsBlackout">BLACKOUT</button>
+    </div>
+    <div class="ls-bar-right">
+      <button class="hw-btn sm" id="lsHdmiBtn">HDMI TV</button>
+      <button class="hw-btn sm cyan-btn" id="closeLyricsStudio">VOLVER A DECKS</button>
+    </div>
+  </div>
+
+  <div class="ls-body">
+    <!-- Left: Song Database -->
+    <aside class="ls-col ls-songs">
+      <div class="ls-col-hdr">
+        <span>BASE DE DATOS DE CANCIONES</span>
+        <button class="hw-btn sm cyan-btn" id="btnNewSong">+ Nueva</button>
+      </div>
+      <div style="padding:6px">
+        <input type="text" id="songSearch" class="ls-input" placeholder="Buscar canción o letra...">
+      </div>
+      <div id="songList" class="ls-song-list"></div>
+    </aside>
+
+    <!-- Center: Slide Grid (1-click project to HDMI TV!) -->
+    <section class="ls-col ls-slides">
+      <div class="ls-col-hdr">
+        <span id="activeSongTitle">Selecciona una canción</span>
+        <div style="display:flex;gap:5px">
+          <button class="hw-btn sm" id="btnEditSong">Editar</button>
+          <button class="hw-btn sm" id="btnDelSong">Borrar</button>
+        </div>
+      </div>
+      <div id="slideGrid" class="ls-slide-grid"></div>
+    </section>
+
+    <!-- Right: Background, Font & Effects Studio -->
+    <aside class="ls-col ls-style">
+      <div class="ls-col-hdr"><span>FONDO, FUENTE Y EFECTOS</span></div>
+      <div class="ls-style-body">
+        <label>Fondos Rápidos:</label>
+        <div class="bg-presets">
+          <button class="bg-swatch" data-bg="linear-gradient(135deg,#0b1c36,#1a0b2e,#090d16)" style="background:linear-gradient(135deg,#0b1c36,#1a0b2e)" title="Adoración Azul/Púrpura"></button>
+          <button class="bg-swatch" data-bg="linear-gradient(135deg,#2b0818,#10091c,#07090f)" style="background:linear-gradient(135deg,#2b0818,#10091c)" title="Vino / Fuego"></button>
+          <button class="bg-swatch" data-bg="linear-gradient(135deg,#072227,#0a192f,#05080d)" style="background:linear-gradient(135deg,#072227,#0a192f)" title="Océano Profundo"></button>
+          <button class="bg-swatch" data-bg="linear-gradient(135deg,#2c1e06,#120d06,#080705)" style="background:linear-gradient(135deg,#2c1e06,#120d06)" title="Dorado Gloria"></button>
+          <button class="bg-swatch" data-bg="#000000" style="background:#000000" title="Negro Puro"></button>
+        </div>
+        <div class="ls-row">
+          <button class="hw-btn sm" style="flex:1" id="btnPickImg">Imagen PC...</button>
+          <button class="hw-btn sm" style="flex:1" id="btnPickVid">Video Loop...</button>
+        </div>
+        <div id="bgMediaLabel" class="ls-hint">Fondo: Degradado</div>
+
+        <label>Oscurecer Fondo (<span id="scrimVal">35</span>%):</label>
+        <input type="range" id="scrimRng" min="0" max="0.85" step="0.05" value="0.35">
+
+        <label>Fuente:</label>
+        <select id="lsFont" class="dark-sel full">
+          <option value="Segoe UI">Segoe UI (Moderna)</option>
+          <option value="Arial Black">Arial Black (Impacto)</option>
+          <option value="Georgia">Georgia (Elegante Serif)</option>
+          <option value="Trebuchet MS">Trebuchet MS</option>
+          <option value="Impact">Impact</option>
+          <option value="Verdana">Verdana</option>
+          <option value="Calibri">Calibri</option>
+        </select>
+
+        <div class="ls-row">
+          <div style="flex:1"><label>Tamaño:</label><input type="range" id="lsSize" min="2.8" max="8.5" step="0.2" value="5.2"></div>
+          <div><label>Color:</label><input type="color" id="lsColor" value="#ffffff" style="width:38px;height:26px;background:none;border:none;cursor:pointer"></div>
+        </div>
+
+        <div class="ls-row">
+          <div style="flex:1"><label>Posición:</label>
+            <select id="lsPos" class="dark-sel full"><option value="center">Centro (Pantalla)</option><option value="bottom">Abajo (Lower Third)</option></select>
+          </div>
+          <div style="flex:1"><label>Efecto:</label>
+            <select id="lsAnim" class="dark-sel full"><option value="fade">Fade</option><option value="slide">Slide Up</option><option value="zoom">Zoom</option><option value="blur">Blur Fade</option><option value="cut">Corte</option></select>
+          </div>
+        </div>
+        <label class="chk"><input type="checkbox" id="lsUpper"> TODO EN MAYÚSCULAS</label>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- SONG EDITOR MODAL -->
+<div id="songEditorModal" class="modal hidden">
+  <div class="modal-box" style="width:580px">
+    <div class="modal-hdr"><span id="songEdHdr">EDITAR CANCIÓN</span><button id="closeSongEd">&times;</button></div>
+    <div class="modal-body">
+      <div class="modal-row">
+        <div><label>Título:</label><input type="text" id="edTitle" class="ls-input" placeholder="Nombre de la canción"></div>
+        <div><label>Autor / Artista:</label><input type="text" id="edArtist" class="ls-input" placeholder="Ej. Marcos Witt / Samuel Hernandez"></div>
+      </div>
+      <label>Letra (deja una línea en blanco para separar diapositivas; usa [Verso 1], [Coro], [Puente]):</label>
+      <textarea id="edRaw" class="ls-textarea" rows="12" placeholder="[Verso 1]&#10;Escribe la primera estrofa aquí&#10;&#10;[Coro]&#10;Escribe el coro aquí"></textarea>
+      <div class="modal-actions">
+        <button class="hw-btn cyan-btn" id="btnSaveSong">GUARDAR CANCIÓN</button>
+        <button class="hw-btn" id="btnCancelSong">CANCELAR</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- SETTINGS MODAL -->

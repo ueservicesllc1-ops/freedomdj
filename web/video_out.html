@@ -90,15 +90,21 @@
     djStage.style.visibility = showDj ? "visible" : "hidden";
 
     // Pre-loaded Images / Announcements fullscreen layer
-    if (showImgLayer && L.imgPath) {
-      const url = `${st.mediaBase || window.location.origin}/media?p=${encodeURIComponent(L.imgPath)}`;
-      slideImg.style.objectFit = L.imgFit === "cover" ? "cover" : "contain";
-      if (slideImg.src !== url) {
-        slideImg.style.opacity = "0";
-        slideImg.onload = () => { slideImg.style.opacity = "1"; };
-        slideImg.src = url;
+    if (showImgLayer) {
+      if (L.imgPath) {
+        const url = `${st.mediaBase || window.location.origin}/media?p=${encodeURIComponent(L.imgPath)}`;
+        slideImg.style.objectFit = L.imgFit === "cover" ? "cover" : "contain";
+        slideImg.style.display = "block";
+        if (slideImg.src !== url) {
+          slideImg.style.opacity = "0";
+          slideImg.onload = () => { slideImg.style.opacity = "1"; };
+          slideImg.src = url;
+        } else {
+          slideImg.style.opacity = "1";
+        }
       } else {
-        slideImg.style.opacity = "1";
+        slideImg.style.display = "none";
+        slideImg.removeAttribute("src");
       }
       imgStage.classList.add("on");
     } else {

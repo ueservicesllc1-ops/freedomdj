@@ -565,19 +565,28 @@
     }).filter((s) => s.body.length > 0);
   }
 
+  const NONE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="21"/></svg>`;
+
   function updateCenterPreview() {
     const imgEl = document.getElementById("mixImgPrev");
     const lyrEl = document.getElementById("mixLyrPrev");
     if (!imgEl || !lyrEl) return;
-    if (lyricsState.mode === "image" && lyricsState.imgPath) {
-      const url = `${state.mediaBase}/media?p=${encodeURIComponent(lyricsState.imgPath)}`;
-      if (imgEl.src !== url) imgEl.src = url;
-      imgEl.style.objectFit = lyricsState.imgFit === "cover" ? "cover" : "contain";
-      imgEl.classList.add("on");
-      lyrEl.classList.remove("on");
+    if (lyricsState.mode === "image") {
+      if (lyricsState.imgPath) {
+        const url = `${state.mediaBase}/media?p=${encodeURIComponent(lyricsState.imgPath)}`;
+        if (imgEl.src !== url) imgEl.src = url;
+        imgEl.style.objectFit = lyricsState.imgFit === "cover" ? "cover" : "contain";
+        imgEl.classList.add("on");
+        lyrEl.classList.remove("on");
+      } else {
+        imgEl.classList.remove("on");
+        lyrEl.textContent = "SIN IMAGEN (NEGRO)";
+        lyrEl.style.background = "#000000";
+        lyrEl.classList.add("on");
+      }
     } else if (lyricsState.mode === "lyrics" || lyricsState.mode === "overlay") {
       imgEl.classList.remove("on");
-      lyrEl.textContent = lyricsState.text || (lyricsState.mode === "lyrics" ? "MODO LETRAS" : "");
+      lyrEl.textContent = lyricsState.text || (lyricsState.mode === "lyrics" ? "" : "");
       lyrEl.style.background = lyricsState.mode === "lyrics" ? (lyricsState.bgType === "gradient" ? lyricsState.bgVal : "rgba(10,14,24,0.88)") : "transparent";
       lyrEl.classList.toggle("on", lyricsState.mode === "lyrics" || !!lyricsState.text);
     } else {
@@ -661,11 +670,29 @@
     const cnt = document.getElementById("imgCountLbl");
     if (cnt) cnt.textContent = `${imagesDb.length} imagen${imagesDb.length === 1 ? "" : "es"} pre-cargada${imagesDb.length === 1 ? "" : "s"}`;
     if (!grid) return;
-    if (!imagesDb.length) {
-      grid.innerHTML = `<div class="sv-empty" style="grid-column:1/-1;height:280px;font-size:13px"><div>No hay im&aacute;genes ni anuncios pre-cargados.<br>Haz clic en <strong>+ Cargar Im&aacute;genes / Anuncios (PC)</strong> para agregar tus flyers, anuncios o publicidad.</div></div>`;
-      return;
-    }
     grid.innerHTML = "";
+
+    // Default "Sin Imagen" (black screen) card
+    const noneCard = document.createElement("div");
+    noneCard.className = "img-card" + (!activeImgId && lyricsState.mode === "image" ? " live" : "");
+    noneCard.innerHTML = `
+      <div class="img-thumb-wrap">
+        <div class="none-icon-box" style="height:100%">${NONE_ICON_SVG}<span>Sin Imagen</span></div>
+        <span class="img-live-badge">EN VIVO</span>
+      </div>
+      <div class="img-card-foot">
+        <span class="img-card-name">Sin Imagen (Negro)</span>
+      </div>`;
+    noneCard.onclick = () => {
+      activeImgId = null;
+      lyricsState.imgPath = "";
+      lyricsState.mode = "image";
+      pushLyricsState();
+      renderImagesGallery();
+      if (state.svTab === "images") renderSideview();
+    };
+    grid.appendChild(noneCard);
+
     imagesDb.forEach((it) => {
       const url = `${state.mediaBase}/media?p=${encodeURIComponent(it.path)}`;
       const card = document.createElement("div");
@@ -721,6 +748,25 @@
     const song = songsDb.find((x) => x.id === activeSongId);
     document.getElementById("activeSongTitle").textContent = song ? `${song.title} — ${song.artist || ""}` : "Selecciona una canción";
     grid.innerHTML = "";
+
+    // Default "Sin Letra" (clean black screen) card
+    const noneSlide = document.createElement("div");
+    noneSlide.className = "slide-card" + (activeSlideIdx === -1 && !lyricsState.text && lyricsState.mode === "lyrics" ? " live" : "");
+    noneSlide.innerHTML = `<div class="slide-hdr tag-none">SIN LETRA</div><div class="none-icon-box">${NONE_ICON_SVG}<span>Sin Letra (Negro)</span></div>`;
+    noneSlide.onclick = () => {
+      activeSlideIdx = -1;
+      lyricsState.text = "";
+      lyricsState.bgType = "gradient";
+      lyricsState.bgVal = "#000000";
+      lyricsState.bgMedia = "";
+      lyricsState.mode = "lyrics";
+      document.getElementById("bgMediaLabel").textContent = "Fondo: Negro (Sin Letra)";
+      pushLyricsState();
+      renderSlides();
+      renderBgBinGrid();
+    };
+    grid.appendChild(noneSlide);
+
     if (!song) return;
     const slides = parseSlides(song.raw);
     slides.forEach((sl, i) => {
@@ -845,11 +891,25 @@
     if (lbl) lbl.textContent = col ? `FONDOS — ${col.name}` : "FONDOS";
     if (!grid) return;
     const items = col ? (col.items || []) : [];
-    if (!items.length) {
-      grid.innerHTML = `<div class="sv-empty" style="grid-column:1/-1;height:120px"><div>Carpeta <strong>${col ? col.name : ""}</strong> vac&iacute;a.<br>Haz clic en <strong>+ Cargar Im&aacute;genes / Videos</strong> para agregar fondos a esta colecci&oacute;n.</div></div>`;
-      return;
-    }
     grid.innerHTML = "";
+
+    // Default "Sin Imagen" (black background) card
+    const isNoneBg = !lyricsState.bgMedia && lyricsState.bgVal === "#000000";
+    const noneBg = document.createElement("div");
+    noneBg.className = "bg-thumb" + (isNoneBg ? " active" : "");
+    noneBg.innerHTML = `
+      <div class="bg-thumb-box"><div class="none-icon-box">${NONE_ICON_SVG}</div></div>
+      <div class="bg-thumb-foot"><span class="bg-thumb-name">Sin Imagen (Negro)</span></div>`;
+    noneBg.onclick = () => {
+      lyricsState.bgType = "gradient";
+      lyricsState.bgVal = "#000000";
+      lyricsState.bgMedia = "";
+      document.getElementById("bgMediaLabel").textContent = "Fondo: Sin Imagen (Negro)";
+      pushLyricsState();
+      renderBgBinGrid();
+    };
+    grid.appendChild(noneBg);
+
     items.forEach((it) => {
       const url = `${state.mediaBase}/media?p=${encodeURIComponent(it.path)}`;
       const isAct = lyricsState.bgMedia === it.path && (lyricsState.bgType === "image" || lyricsState.bgType === "video");
@@ -1255,13 +1315,15 @@
         state.automixQueue.splice(parseInt(b.dataset.amxRm, 10), 1); renderSideview();
       });
     } else if (state.svTab === "images") {
-      const gridHtml = imagesDb.length
-        ? `<div class="sv-img-grid">${imagesDb.map((it) => `
+      const noneSv = `<div class="sv-img-card ${!activeImgId && lyricsState.mode === "image" ? "live" : ""}" id="svNoneImg" title="Sin Imagen (Negro)">
+          <div class="none-icon-box">${NONE_ICON_SVG}</div>
+          <div class="sv-iname">Sin Imagen</div>
+        </div>`;
+      const gridHtml = `<div class="sv-img-grid">${noneSv}${imagesDb.map((it) => `
             <div class="sv-img-card ${it.id === activeImgId && lyricsState.mode === "image" ? "live" : ""}" data-svimg="${it.id}" title="${it.name}">
               <img src="${state.mediaBase}/media?p=${encodeURIComponent(it.path)}" alt="">
               <div class="sv-iname">${it.name}</div>
-            </div>`).join("")}</div>`
-        : `<div class="sv-empty" style="height:120px"><div>Carga anuncios o im&aacute;genes<br>para proyectar con 1 clic</div></div>`;
+            </div>`).join("")}</div>`;
       body.innerHTML = `
         <div class="amx-row" style="margin-bottom:6px">
           <button class="hw-btn sm cyan-btn" style="flex:1" id="svAddImg">+ Cargar Im&aacute;genes</button>
@@ -1270,6 +1332,10 @@
         ${gridHtml}`;
       document.getElementById("svAddImg").onclick = () => post({ cmd: "pickImages" });
       document.getElementById("svOpenImgStudio").onclick = () => openImagesStudio();
+      document.getElementById("svNoneImg").onclick = () => {
+        activeImgId = null; lyricsState.imgPath = ""; lyricsState.mode = "image";
+        pushLyricsState(); renderImagesGallery(); renderSideview();
+      };
       body.querySelectorAll("[data-svimg]").forEach((el) => {
         el.onclick = () => {
           const item = imagesDb.find((x) => x.id === el.dataset.svimg);

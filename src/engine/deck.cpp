@@ -31,6 +31,7 @@ void Deck::load(std::unique_ptr<Track> t) {
     position_.store(0.0);
     cueFrame_.store(0.0);
     seekTo_.store(0.0);
+    rate_.store(1.0);
     loopActive_.store(false);
     muteCount_.store(0);
     for (auto& h : hot_) h.store(-1.0);

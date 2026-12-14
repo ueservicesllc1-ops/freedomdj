@@ -649,6 +649,15 @@
     renderSideview();
   }
 
+  function canSmartSync(incomingDeck) {
+    const other = 1 - incomingDeck;
+    if (!state.automixSync || !state.decks[other].playing) return false;
+    const bIn = state.decks[incomingDeck].bpm, bOut = state.decks[other].bpm;
+    if (bIn <= 0 || bOut <= 0) return false;
+    // Only auto-sync if BPMs are within ±12% (never slow a 140 BPM track down to 63 BPM!)
+    return Math.abs(bIn - bOut) / bOut <= 0.12;
+  }
+
   function triggerMixNow() {
     // If nothing is playing yet, kick off Automix on Deck A + pre-load Deck B!
     if (!state.decks[0].playing && !state.decks[1].playing) {
@@ -668,7 +677,8 @@
       return;
     }
     if (!state.decks[nextD].playing) {
-      if (state.automixSync && state.decks[0].bpm > 0 && state.decks[1].bpm > 0) post({ cmd: "sync", deck: nextD });
+      if (canSmartSync(nextD)) post({ cmd: "sync", deck: nextD });
+      else post({ cmd: "rate", deck: nextD, val: 1.0 });
       post({ cmd: "play", deck: nextD });
     }
     state.automixFrom = active;
@@ -840,7 +850,8 @@
         state.automixLoading[m.deck] = false;
         if (state.automixPendingPlay[m.deck]) {
           state.automixPendingPlay[m.deck] = false;
-          if (state.automixSync && state.decks[0].bpm > 0 && state.decks[1].bpm > 0) post({ cmd: "sync", deck: m.deck });
+          if (canSmartSync(m.deck)) post({ cmd: "sync", deck: m.deck });
+          else post({ cmd: "rate", deck: m.deck, val: 1.0 });
           post({ cmd: "play", deck: m.deck });
         }
       } else if (m.type === "videoOutState") {

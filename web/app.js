@@ -25,8 +25,8 @@
     automixFading: false,
     automixFrom: 0,
     automixStartMs: 0,
-    automixPendingPlay: -1,
-    automixLoadingDeck: -1,
+    automixPendingPlay: [false, false],
+    automixLoading: [false, false],
     decks: [
       { title: "", path: "", isVideo: false, bpm: 0, firstBeat: 0, dur: 0, pos: 0, playing: false, rate: 1, vu: 0, waveform: [], wfRms: [], wfHigh: [], padMode: 0, loopIdx: 3, pfl: false },
       { title: "", path: "", isVideo: false, bpm: 0, firstBeat: 0, dur: 0, pos: 0, playing: false, rate: 1, vu: 0, waveform: [], wfRms: [], wfHigh: [], padMode: 0, loopIdx: 3, pfl: false }
@@ -617,15 +617,54 @@
     return next;
   }
 
+  function loadNextIntoDeck(d, playWhenReady) {
+    if (state.automixLoading[d]) return false;
+    const q = popNextAutomix();
+    if (!q) return false;
+    state.automixLoading[d] = true;
+    state.automixPendingPlay[d] = !!playWhenReady;
+    post({ cmd: "load", deck: d, path: q.path });
+    return true;
+  }
+
+  function startAutomix() {
+    state.automix = true;
+    const p0 = state.decks[0].playing, p1 = state.decks[1].playing;
+    if (!p0 && !p1) {
+      // Put crossfader full LEFT (Deck A), load #1 -> Deck A (play) and #2 -> Deck B (ready!)
+      setXf(0);
+      if (state.decks[0].path && state.decks[0].dur > 0 && state.decks[0].pos < state.decks[0].dur - 1) {
+        post({ cmd: "play", deck: 0 });
+      } else {
+        loadNextIntoDeck(0, true);
+      }
+      if (!state.decks[1].path) loadNextIntoDeck(1, false);
+    } else if (p0 && !p1) {
+      setXf(0);
+      if (!state.decks[1].path) loadNextIntoDeck(1, false);
+    } else if (p1 && !p0) {
+      setXf(1);
+      if (!state.decks[0].path) loadNextIntoDeck(0, false);
+    }
+    renderSideview();
+  }
+
   function triggerMixNow() {
-    const active = state.xf <= 0.5 ? 0 : 1;
+    // If nothing is playing yet, kick off Automix on Deck A + pre-load Deck B!
+    if (!state.decks[0].playing && !state.decks[1].playing) {
+      startAutomix();
+      return;
+    }
+    const active = state.decks[0].playing && !state.decks[1].playing ? 0
+                 : (state.decks[1].playing && !state.decks[0].playing ? 1
+                 : (state.xf <= 0.5 ? 0 : 1));
     const nextD = 1 - active;
+
     if (!state.decks[nextD].path) {
-      const q = popNextAutomix();
-      if (!q) return;
-      state.automixLoadingDeck = nextD;
-      state.automixPendingPlay = nextD;
-      post({ cmd: "load", deck: nextD, path: q.path });
+      if (!loadNextIntoDeck(nextD, true)) return;
+      state.automixFrom = active;
+      state.automixFading = true;
+      state.automixStartMs = performance.now();
       return;
     }
     if (!state.decks[nextD].playing) {
@@ -643,17 +682,13 @@
       const t = Math.max(0, Math.min(1, elapsed / Math.max(1, state.automixFadeSec)));
       setXf(state.automixFrom === 0 ? t : 1 - t);
       const stEl = document.getElementById("amxStatus");
-      if (stEl) stEl.textContent = `Crossfading ${elapsed.toFixed(1)}s / ${state.automixFadeSec}s...`;
+      if (stEl) stEl.textContent = `Mixing ${state.automixFrom === 0 ? "A -> B" : "B -> A"} (${elapsed.toFixed(1)}s / ${state.automixFadeSec}s)`;
       if (t >= 1) {
         state.automixFading = false;
         const oldD = state.automixFrom;
         post({ cmd: "pause", deck: oldD });
-        // Pre-load next queued song into the newly freed deck!
-        const q = popNextAutomix();
-        if (q) {
-          state.automixLoadingDeck = oldD;
-          post({ cmd: "load", deck: oldD, path: q.path });
-        }
+        // Immediately load the NEXT song from the queue into the deck that just stopped!
+        loadNextIntoDeck(oldD, false);
       }
       return;
     }
@@ -663,38 +698,17 @@
     const nextD = 1 - active;
     const dkA = state.decks[active], dkB = state.decks[nextD];
 
-    // Start first track automatically if neither deck is playing
-    if (!dkA.playing && !dkB.playing) {
-      if (dkA.path && dkA.dur > 0 && dkA.pos < dkA.dur - 1) {
-        setXf(active === 0 ? 0 : 1);
-        post({ cmd: "play", deck: active });
-      } else if (state.automixQueue.length && state.automixLoadingDeck !== active) {
-        const q = popNextAutomix();
-        if (q) {
-          setXf(active === 0 ? 0 : 1);
-          state.automixLoadingDeck = active;
-          state.automixPendingPlay = active;
-          post({ cmd: "load", deck: active, path: q.path });
-        }
-      }
-      return;
+    // Keep idle deck pre-loaded with the next song in queue
+    if (!dkB.playing && !dkB.path && !state.automixLoading[nextD] && state.automixQueue.length) {
+      loadNextIntoDeck(nextD, false);
     }
 
-    // Pre-load idle deck from Automix queue while active deck is playing
-    if (dkA.playing && !dkB.playing && !dkB.path && state.automixQueue.length && state.automixLoadingDeck !== nextD) {
-      const q = popNextAutomix();
-      if (q) {
-        state.automixLoadingDeck = nextD;
-        post({ cmd: "load", deck: nextD, path: q.path });
-      }
-    }
-
-    // Trigger smooth crossfade when active deck reaches end - fadeSec
+    // Trigger automatic crossfade when active deck reaches end - fadeSec
     const rem = dkA.dur - dkA.pos;
     const stEl = document.getElementById("amxStatus");
     if (stEl && dkA.playing) {
       const nextName = dkB.title || (state.automixQueue[0] ? state.automixQueue[0].title : "End of list");
-      stEl.textContent = `Next: ${nextName} (in ${fmtTime(Math.max(0, rem - state.automixFadeSec))})`;
+      stEl.textContent = `Deck ${active === 0 ? "A" : "B"} -> Next: ${nextName} (${fmtTime(Math.max(0, rem - state.automixFadeSec))})`;
     }
     if (dkA.playing && dkA.dur > 2 && rem <= state.automixFadeSec + 0.4 && (dkB.path || state.automixQueue.length)) {
       triggerMixNow();
@@ -756,7 +770,10 @@
           <div class="amx-status" id="amxStatus">${state.automix ? "Automix active..." : `Queue: ${state.automixQueue.length} songs`}</div>
         </div>
         ${qHtml}`;
-      document.getElementById("amxBtn").onclick = () => { state.automix = !state.automix; renderSideview(); };
+      document.getElementById("amxBtn").onclick = () => {
+        if (state.automix) { state.automix = false; state.automixFading = false; renderSideview(); }
+        else startAutomix();
+      };
       document.getElementById("amxNowBtn").onclick = () => triggerMixNow();
       document.getElementById("amxFadeSel").onchange = (e) => { state.automixFadeSec = parseInt(e.target.value, 10); };
       document.getElementById("amxLoopBtn").onclick = () => { state.automixLoop = !state.automixLoop; renderSideview(); };
@@ -820,9 +837,10 @@
         document.getElementById(`bpm${m.deck}`).textContent = m.bpm > 0 ? m.bpm.toFixed(2) : "--.--";
         document.getElementById(`jogBpm${m.deck}`).textContent = m.bpm > 0 ? m.bpm.toFixed(2) : "--.--";
         loadVideoMedia(m.deck, m.path, m.isVideo);
-        if (state.automixLoadingDeck === m.deck) state.automixLoadingDeck = -1;
-        if (state.automixPendingPlay === m.deck) {
-          state.automixPendingPlay = -1;
+        state.automixLoading[m.deck] = false;
+        if (state.automixPendingPlay[m.deck]) {
+          state.automixPendingPlay[m.deck] = false;
+          if (state.automixSync && state.decks[0].bpm > 0 && state.decks[1].bpm > 0) post({ cmd: "sync", deck: m.deck });
           post({ cmd: "play", deck: m.deck });
         }
       } else if (m.type === "videoOutState") {

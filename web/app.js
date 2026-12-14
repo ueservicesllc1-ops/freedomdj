@@ -567,13 +567,19 @@
 
   const NONE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="21"/></svg>`;
 
+  function mediaUrl(p) {
+    if (!p) return "";
+    if (/^https?:\/\//i.test(p)) return p;
+    return `${state.mediaBase}/media?p=${encodeURIComponent(p)}`;
+  }
+
   function updateCenterPreview() {
     const imgEl = document.getElementById("mixImgPrev");
     const lyrEl = document.getElementById("mixLyrPrev");
     if (!imgEl || !lyrEl) return;
     if (lyricsState.mode === "image") {
       if (lyricsState.imgPath) {
-        const url = `${state.mediaBase}/media?p=${encodeURIComponent(lyricsState.imgPath)}`;
+        const url = mediaUrl(lyricsState.imgPath);
         if (imgEl.src !== url) imgEl.src = url;
         imgEl.style.objectFit = lyricsState.imgFit === "cover" ? "cover" : "contain";
         imgEl.classList.add("on");
@@ -694,7 +700,7 @@
     grid.appendChild(noneCard);
 
     imagesDb.forEach((it) => {
-      const url = `${state.mediaBase}/media?p=${encodeURIComponent(it.path)}`;
+      const url = mediaUrl(it.path);
       const card = document.createElement("div");
       card.className = "img-card" + (it.id === activeImgId && lyricsState.mode === "image" ? " live" : "");
       card.innerHTML = `
@@ -888,6 +894,7 @@
     songsDb = songsDb.filter((x) => x.id !== delId);
     activeSongId = songsDb[0] ? songsDb[0].id : null;
     post({ cmd: "deleteSong", id: delId });
+    if (window.FreedomCloud) window.FreedomCloud.deleteSong(delId);
     renderArtistFolders(); renderSongList(); renderSlides();
   };
   document.getElementById("closeSongEd").onclick = () => edModal.classList.add("hidden");
@@ -997,7 +1004,10 @@
       songsDb.unshift(savedSong);
       activeSongId = id;
     }
-    if (savedSong) post({ cmd: "upsertSong", song: savedSong });
+    if (savedSong) {
+      post({ cmd: "upsertSong", song: savedSong });
+      if (window.FreedomCloud) window.FreedomCloud.upsertSong(savedSong);
+    }
     edModal.classList.add("hidden");
     renderArtistFolders(); renderSongList(); renderSlides();
   };
@@ -1078,7 +1088,7 @@
     grid.appendChild(noneBg);
 
     items.forEach((it) => {
-      const url = `${state.mediaBase}/media?p=${encodeURIComponent(it.path)}`;
+      const url = mediaUrl(it.path);
       const isAct = lyricsState.bgMedia === it.path && (lyricsState.bgType === "image" || lyricsState.bgType === "video");
       const card = document.createElement("div");
       card.className = "bg-thumb" + (isAct ? " active" : "");
@@ -1156,6 +1166,49 @@
   };
   btnInstallUpd.onclick = doInstallUpd;
   btnUpdPill.onclick = () => { modal.classList.remove("hidden"); doInstallUpd(); };
+
+  // Firebase Firestore Cloud Sync hookup
+  const cloudLbl = document.getElementById("cloudStatusLbl");
+  if (window.FreedomCloud) {
+    window.FreedomCloud.onStatus = (msg) => { if (cloudLbl) cloudLbl.textContent = `Nube: ${msg}`; };
+    window.FreedomCloud.onCloudSongs = (remoteSongs) => {
+      let changed = false;
+      for (const rs of remoteSongs) {
+        const idx = songsDb.findIndex((x) => x.id === rs.id);
+        if (idx >= 0) { songsDb[idx] = { ...songsDb[idx], ...rs }; changed = true; }
+        else { songsDb.unshift(rs); changed = true; }
+        post({ cmd: "upsertSong", song: rs });
+      }
+      if (changed) { renderArtistFolders(); renderSongList(); renderSlides(); }
+    };
+    window.FreedomCloud.onCloudAnnouncements = (remoteImgs) => {
+      let changed = false;
+      for (const ri of remoteImgs) {
+        if (!imagesDb.some((x) => x.id === ri.id)) { imagesDb.push(ri); changed = true; }
+      }
+      if (changed) { renderImagesGallery(); if (state.svTab === "images") renderSideview(); }
+    };
+    window.FreedomCloud.onCloudBgCollections = (b2Cols) => {
+      let changed = false;
+      for (const bc of b2Cols) {
+        const local = bgCollections.find((c) => c.id === bc.id || c.name.toLowerCase() === (bc.name || "").toLowerCase());
+        if (!local) {
+          bgCollections.push(bc);
+          changed = true;
+        } else if (!local.items || local.items.length === 0) {
+          local.items = bc.items || [];
+          changed = true;
+        }
+      }
+      if (changed) {
+        post({ cmd: "saveBgCollections", collections: bgCollections });
+        renderBgCollections();
+        renderBgBinGrid();
+      }
+    };
+    document.getElementById("btnCloudSync").onclick = () => window.FreedomCloud.pullAll();
+    setTimeout(() => window.FreedomCloud.init(), 600);
+  }
 
   // Browser + Drag & Drop onto Deck A / Deck B
   document.getElementById("btnUp").onclick = () => { if (state.parentDir) post({ cmd: "listDir", dir: state.parentDir }); };

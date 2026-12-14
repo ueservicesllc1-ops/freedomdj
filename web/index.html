@@ -631,6 +631,10 @@
       <select id="monitorSel" class="dark-sel full"></select>
       <div class="modal-status" id="modalAudioStatus"></div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid #262a33">
+        <span style="font-size:10px;color:#48d0ff" id="cloudStatusLbl">Nube: Conectando a Firestore (freedomdj)...</span>
+        <button class="hw-btn sm" id="btnCloudSync">Sincronizar Nube</button>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid #262a33">
         <span style="font-size:10px;color:#8c95a6" id="updateStatusLbl">Versi&oacute;n v1.0.0 &bull; GitHub Auto-Update</span>
         <div style="display:flex;gap:6px">
           <button class="hw-btn sm" id="btnCheckUpdate">Buscar Actualizaciones</button>
@@ -645,6 +649,9 @@
   </div>
 </div>
 
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="cloud_sync.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

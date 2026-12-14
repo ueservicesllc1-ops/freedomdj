@@ -77,6 +77,12 @@
     v.src = url; v.style.display = "block"; v.load();
   }
 
+  function mediaUrl(p) {
+    if (!p) return "";
+    if (/^https?:\/\//i.test(p)) return p;
+    return `${st.mediaBase || window.location.origin}/media?p=${encodeURIComponent(p)}`;
+  }
+
   function applyLyricsState(ls) {
     if (!ls) return;
     st.lyrics = { ...st.lyrics, ...ls };
@@ -92,7 +98,7 @@
     // Pre-loaded Images / Announcements fullscreen layer
     if (showImgLayer) {
       if (L.imgPath) {
-        const url = `${st.mediaBase || window.location.origin}/media?p=${encodeURIComponent(L.imgPath)}`;
+        const url = mediaUrl(L.imgPath);
         slideImg.style.objectFit = L.imgFit === "cover" ? "cover" : "contain";
         slideImg.style.display = "block";
         if (slideImg.src !== url) {
@@ -115,13 +121,13 @@
     if (L.mode === "lyrics") {
       bgLayer.style.display = "block";
       if (L.bgType === "image" && L.bgMedia) {
-        const url = `${st.mediaBase || window.location.origin}/media?p=${encodeURIComponent(L.bgMedia)}`;
+        const url = mediaUrl(L.bgMedia);
         bgLayer.style.background = "#000";
         bgVid.pause(); bgVid.style.display = "none";
         if (bgImg.src !== url) bgImg.src = url;
         bgImg.style.display = "block";
       } else if (L.bgType === "video" && L.bgMedia) {
-        const url = `${st.mediaBase || window.location.origin}/media?p=${encodeURIComponent(L.bgMedia)}`;
+        const url = mediaUrl(L.bgMedia);
         bgLayer.style.background = "#000";
         bgImg.style.display = "none";
         bgVid.style.display = "block";

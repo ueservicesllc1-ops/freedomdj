@@ -2095,6 +2095,19 @@
     });
   }
 
+  // Live Layout Switcher (PRO DECK, STARTER, ESSENTIALS, PERFORMANCE)
+  const layoutSel = document.getElementById("layoutSel");
+  function applyLayout(ly) {
+    const valid = ["pro", "starter", "essentials", "perf"].includes(ly) ? ly : "pro";
+    document.body.dataset.layout = valid;
+    if (layoutSel) layoutSel.value = valid;
+    try { localStorage.setItem("fdj_layout", valid); } catch {}
+  }
+  if (layoutSel) {
+    layoutSel.onchange = (e) => applyLayout(e.target.value);
+    applyLayout(localStorage.getItem("fdj_layout") || "pro");
+  }
+
   // Live Winamp-style Skin Switcher (Dark, Light, Metal, Militar, Digital)
   const skinSel = document.getElementById("skinSel");
   function applySkin(sk) {

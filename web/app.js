@@ -2029,11 +2029,31 @@
             document.getElementById(`bpm${d}`).textContent = s.bpm.toFixed(2);
             document.getElementById(`jogBpm${d}`).textContent = s.bpm.toFixed(2);
           }
-          // Spin metallic vinyl platter smoothly at 33.3 RPM!
+          // Spin metallic vinyl platter smoothly at 33.3 RPM (or update Digital HUD in DIGITAL skin!)
           const deg = (s.pos * (33.333 / 60) * 360) % 360;
           document.getElementById(`vinyl${d}`).style.transform = `rotate(${deg}deg)`;
           document.getElementById(`jogLbl${d}`).style.transform = `rotate(${-deg}deg)`;
           jogVids[d].style.transform = `rotate(${-deg}deg)`;
+
+          if (document.body.dataset.skin === "digital") {
+            const dhSt = document.getElementById(`dhState${d}`);
+            if (dhSt) { dhSt.textContent = s.playing ? "ON AIR" : (s.dur > 0 ? "READY" : "STANDBY"); dhSt.classList.toggle("playing", s.playing); }
+            document.getElementById(`dhBpm${d}`).textContent = s.bpm > 0 ? s.bpm.toFixed(2) : "--.--";
+            const pct = ((s.rate - 1) * 100);
+            document.getElementById(`dhPitch${d}`).textContent = `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`;
+            document.getElementById(`dhElap${d}`).textContent = fmtTime(s.pos);
+            document.getElementById(`dhRem${d}`).textContent = "-" + fmtTime(Math.max(0, s.dur - s.pos));
+            document.getElementById(`dhProgFill${d}`).style.width = `${s.dur > 0 ? Math.min(100, (s.pos / s.dur) * 100) : 0}%`;
+            document.getElementById(`dhLoop${d}`).classList.toggle("on", s.loop);
+            document.getElementById(`dhKey${d}`).classList.toggle("on", s.keyLock);
+            document.getElementById(`dhSlip${d}`).classList.toggle("on", s.slip);
+            const bars = document.querySelectorAll(`#dhBars${d} i`);
+            const tNow = performance.now() * 0.008;
+            bars.forEach((bar, bi) => {
+              const h = s.playing ? Math.max(12, Math.min(100, (s.vu * 95) * (0.55 + 0.45 * Math.abs(Math.sin(tNow + bi * 0.65 + d * 2))))) : 10;
+              bar.style.height = `${h}%`;
+            });
+          }
 
           document.getElementById(`playBtn${d}`).classList.toggle(d === 0 ? "active-cyan" : "active-red", s.playing);
           document.getElementById(`klBtn${d}`).classList.toggle("active-cyan", s.keyLock);
@@ -2072,6 +2092,31 @@
       }
     });
   }
+
+  // Live Winamp-style Skin Switcher (Dark, Light, Metal, Militar, Digital)
+  const skinSel = document.getElementById("skinSel");
+  function applySkin(sk) {
+    const valid = ["dark", "light", "metal", "militar", "digital"].includes(sk) ? sk : "dark";
+    document.body.dataset.skin = valid;
+    if (skinSel) skinSel.value = valid;
+    try { localStorage.setItem("fdj_skin", valid); } catch {}
+  }
+  if (skinSel) {
+    skinSel.onchange = (e) => applySkin(e.target.value);
+    applySkin(localStorage.getItem("fdj_skin") || "dark");
+  }
+  // Click Digital HUD progress bar to seek directly!
+  [0, 1].forEach((d) => {
+    const prog = document.getElementById(`dhProg${d}`);
+    if (prog) {
+      prog.onclick = (e) => {
+        if (state.decks[d].dur <= 0) return;
+        const r = prog.getBoundingClientRect();
+        const t = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+        post({ cmd: "seek", deck: d, sec: t * state.decks[d].dur });
+      };
+    }
+  });
 
   // System clock + keyboard shortcuts
   setInterval(() => { document.getElementById("sysClock").textContent = new Date().toTimeString().slice(0, 8); }, 1000);

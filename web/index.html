@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <title>Freedom Studios</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="skins.css">
 </head>
 <body>
 <div id="app">
@@ -18,6 +19,16 @@
           <option value="starter">STARTER</option>
           <option value="essentials">ESSENTIALS</option>
           <option value="perf">PERFORMANCE</option>
+        </select>
+      </div>
+      <div class="tb-group">
+        <span class="tb-lbl">SKIN:</span>
+        <select id="skinSel" class="dark-sel" title="Cambiar Máscara / Skin">
+          <option value="dark">DARK</option>
+          <option value="light">LIGHT</option>
+          <option value="metal">METAL</option>
+          <option value="militar">MILITAR</option>
+          <option value="digital">DIGITAL</option>
         </select>
       </div>
       <span class="tb-meta" id="audioBadge">AUDIO: 48.0kHz</span>
@@ -127,6 +138,16 @@
               </div>
             </div>
             <svg class="tonearm" viewBox="0 0 60 150"><circle cx="34" cy="22" r="14" fill="#3a3e46" stroke="#7d8492" stroke-width="2"/><circle cx="34" cy="22" r="5" fill="#aeb5c2"/><path d="M34 22 L28 118 L18 136" stroke="#b9c0cc" stroke-width="4" fill="none" stroke-linecap="round"/><rect x="12" y="130" width="12" height="16" rx="2" fill="#23262b" stroke="#8a92a0" transform="rotate(24 18 138)"/></svg>
+          </div>
+          <!-- Digital Screen HUD (shown in DIGITAL skin instead of spinning vinyl) -->
+          <div class="digital-hud hud-a" id="digitalHud0" data-deck="0">
+            <div class="dh-top"><span class="dh-deck">DECK A</span><span class="dh-state" id="dhState0">STANDBY</span></div>
+            <div class="dh-bpm" id="dhBpm0">--.--</div>
+            <div class="dh-sub"><span>BPM</span><span id="dhPitch0">+0.0%</span></div>
+            <div class="dh-time"><span id="dhElap0">0:00.0</span><span class="dh-rem" id="dhRem0">-0:00.0</span></div>
+            <div class="dh-prog" id="dhProg0"><div class="dh-prog-fill" id="dhProgFill0"></div></div>
+            <div class="dh-bars" id="dhBars0"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="dh-flags"><span id="dhLoop0">LOOP</span><span id="dhKey0">KEY</span><span id="dhSlip0">SLIP</span></div>
           </div>
           <div class="transport-row">
             <button class="hw-btn tr-btn" data-act="cue" data-deck="0">CUE</button>
@@ -284,6 +305,16 @@
               </div>
             </div>
             <svg class="tonearm" viewBox="0 0 60 150"><circle cx="34" cy="22" r="14" fill="#3a3e46" stroke="#7d8492" stroke-width="2"/><circle cx="34" cy="22" r="5" fill="#aeb5c2"/><path d="M34 22 L28 118 L18 136" stroke="#b9c0cc" stroke-width="4" fill="none" stroke-linecap="round"/><rect x="12" y="130" width="12" height="16" rx="2" fill="#23262b" stroke="#8a92a0" transform="rotate(24 18 138)"/></svg>
+          </div>
+          <!-- Digital Screen HUD (shown in DIGITAL skin instead of spinning vinyl) -->
+          <div class="digital-hud hud-b" id="digitalHud1" data-deck="1">
+            <div class="dh-top"><span class="dh-deck">DECK B</span><span class="dh-state" id="dhState1">STANDBY</span></div>
+            <div class="dh-bpm" id="dhBpm1">--.--</div>
+            <div class="dh-sub"><span>BPM</span><span id="dhPitch1">+0.0%</span></div>
+            <div class="dh-time"><span id="dhElap1">0:00.0</span><span class="dh-rem" id="dhRem1">-0:00.0</span></div>
+            <div class="dh-prog" id="dhProg1"><div class="dh-prog-fill" id="dhProgFill1"></div></div>
+            <div class="dh-bars" id="dhBars1"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="dh-flags"><span id="dhLoop1">LOOP</span><span id="dhKey1">KEY</span><span id="dhSlip1">SLIP</span></div>
           </div>
           <div class="transport-row">
             <button class="hw-btn tr-btn" data-act="cue" data-deck="1">CUE</button>

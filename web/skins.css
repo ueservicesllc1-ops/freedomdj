@@ -42,11 +42,13 @@
 .dh-state { padding: 1px 6px; border-radius: 3px; font-size: 9px; background: #141c2b; color: #7e8da6; border: 1px solid #25334a; }
 .dh-state.playing { background: rgba(24, 168, 224, 0.22); color: #6ae0ff; border-color: #48d0ff; box-shadow: 0 0 8px rgba(72,208,255,0.4); }
 .hud-b .dh-state.playing { background: rgba(220, 46, 66, 0.22); color: #ff8296; border-color: #ff5874; box-shadow: 0 0 8px rgba(255,88,116,0.4); }
-.dh-bpm { font-size: 34px; font-weight: 800; text-align: center; letter-spacing: 1px; line-height: 1.05; color: #eaf6ff; text-shadow: 0 0 14px rgba(72, 208, 255, 0.55); font-variant-numeric: tabular-nums; }
-.hud-b .dh-bpm { color: #fff0f3; text-shadow: 0 0 14px rgba(255, 88, 116, 0.55); }
-.dh-sub { display: flex; justify-content: space-between; font-size: 10px; color: #7c90ad; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 4px; }
-.dh-time { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: #dce8f8; font-variant-numeric: tabular-nums; }
-.dh-rem { color: #95a5be; }
+.dh-big-time { font-size: 32px; font-weight: 800; text-align: center; letter-spacing: 0.5px; line-height: 1.05; color: #eaf6ff; text-shadow: 0 0 14px rgba(72, 208, 255, 0.55); font-variant-numeric: tabular-nums; cursor: pointer; padding: 2px 0; border-radius: 4px; transition: background 0.12s; }
+.dh-big-time:hover { background: rgba(72, 208, 255, 0.08); }
+.hud-b .dh-big-time { color: #fff0f3; text-shadow: 0 0 14px rgba(255, 88, 116, 0.55); }
+.hud-b .dh-big-time:hover { background: rgba(255, 88, 116, 0.08); }
+.dh-sub { display: flex; justify-content: space-between; font-size: 9.5px; color: #7c90ad; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 4px; cursor: pointer; }
+.dh-bpm-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; color: #8da2be; font-variant-numeric: tabular-nums; }
+.dh-bpm-row strong { color: #dce8f8; font-size: 12.5px; }
 .dh-prog { height: 7px; background: #101826; border: 1px solid #24344d; border-radius: 3px; overflow: hidden; cursor: ew-resize; }
 .dh-prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #1280b0, #48d0ff); transition: width 0.06s linear; }
 .hud-b .dh-prog-fill { background: linear-gradient(90deg, #b01e30, #ff5874); }

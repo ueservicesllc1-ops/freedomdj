@@ -2038,11 +2038,13 @@
           if (document.body.dataset.skin === "digital") {
             const dhSt = document.getElementById(`dhState${d}`);
             if (dhSt) { dhSt.textContent = s.playing ? "ON AIR" : (s.dur > 0 ? "READY" : "STANDBY"); dhSt.classList.toggle("playing", s.playing); }
+            const elapStr = fmtTime(s.pos);
+            const remStr = "-" + fmtTime(Math.max(0, s.dur - s.pos));
+            document.getElementById(`dhBigTime${d}`).textContent = dhCountdown[d] ? remStr : elapStr;
+            document.getElementById(`dhAltTime${d}`).textContent = dhCountdown[d] ? elapStr : remStr;
             document.getElementById(`dhBpm${d}`).textContent = s.bpm > 0 ? s.bpm.toFixed(2) : "--.--";
             const pct = ((s.rate - 1) * 100);
             document.getElementById(`dhPitch${d}`).textContent = `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`;
-            document.getElementById(`dhElap${d}`).textContent = fmtTime(s.pos);
-            document.getElementById(`dhRem${d}`).textContent = "-" + fmtTime(Math.max(0, s.dur - s.pos));
             document.getElementById(`dhProgFill${d}`).style.width = `${s.dur > 0 ? Math.min(100, (s.pos / s.dur) * 100) : 0}%`;
             document.getElementById(`dhLoop${d}`).classList.toggle("on", s.loop);
             document.getElementById(`dhKey${d}`).classList.toggle("on", s.keyLock);
@@ -2105,8 +2107,17 @@
     skinSel.onchange = (e) => applySkin(e.target.value);
     applySkin(localStorage.getItem("fdj_skin") || "dark");
   }
-  // Click Digital HUD progress bar to seek directly!
+  // Click Digital HUD big time to toggle Elapsed <-> Countdown, and progress bar to seek!
+  const dhCountdown = [false, false];
   [0, 1].forEach((d) => {
+    const bigT = document.getElementById(`dhBigTime${d}`);
+    const modeL = document.getElementById(`dhModeLbl${d}`);
+    const toggleTimeMode = () => {
+      dhCountdown[d] = !dhCountdown[d];
+      if (modeL) modeL.textContent = dhCountdown[d] ? "RESTANTE" : "RECORRIDO";
+    };
+    if (bigT) bigT.onclick = toggleTimeMode;
+    if (modeL && modeL.parentElement) modeL.parentElement.onclick = toggleTimeMode;
     const prog = document.getElementById(`dhProg${d}`);
     if (prog) {
       prog.onclick = (e) => {

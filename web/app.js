@@ -2098,7 +2098,7 @@
   // Live Winamp-style Skin Switcher (Dark, Light, Metal, Militar, Digital)
   const skinSel = document.getElementById("skinSel");
   function applySkin(sk) {
-    const valid = ["dark", "light", "metal", "militar", "digital"].includes(sk) ? sk : "dark";
+    const valid = ["dark", "light", "metal", "militar", "digital", "vintage", "modern", "space"].includes(sk) ? sk : "dark";
     document.body.dataset.skin = valid;
     if (skinSel) skinSel.value = valid;
     try { localStorage.setItem("fdj_skin", valid); } catch {}

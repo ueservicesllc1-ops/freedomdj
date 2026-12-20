@@ -381,14 +381,20 @@
     <section id="file-pane">
       <div class="file-toolbar">
         <button class="hw-btn sm" id="btnUp">&uarr; Up</button>
-        <input type="text" id="searchBox" placeholder="Search tracks or videos...">
+        <input type="text" id="searchBox" placeholder="Buscar canciones o videos...">
+        <select id="fileSortSel" class="dark-sel" title="Ordenar archivos">
+          <option value="recent" selected>Recientes</option>
+          <option value="name">Nombre A-Z</option>
+          <option value="size_desc">Tama&ntilde;o &darr;</option>
+          <option value="size_asc">Tama&ntilde;o &uarr;</option>
+        </select>
         <span class="file-cnt" id="fileCnt">0 files</span>
         <button class="hw-btn sm" id="btnOpenA">Open A...</button>
         <button class="hw-btn sm" id="btnOpenB">Open B...</button>
       </div>
       <div class="table-wrap">
         <table id="fileTable">
-          <thead><tr><th>Title</th><th width="62">Length</th><th width="54">BPM</th><th width="42">Key</th><th width="86">Load</th></tr></thead>
+          <thead><tr><th>Title</th><th width="58">Size</th><th width="56">Length</th><th width="50">BPM</th><th width="38">Key</th><th width="82">Load</th></tr></thead>
           <tbody id="fileBody"></tbody>
         </table>
       </div>
@@ -738,7 +744,7 @@
       <select id="audioDevSel" class="dark-sel full"></select>
       <div class="modal-row">
         <div><label>Buffer Size (frames):</label>
-          <select id="bufSel" class="dark-sel full"><option value="64">64 (1.3ms)</option><option value="128">128 (2.7ms)</option><option value="256" selected>256 (5.3ms)</option><option value="512">512 (10.7ms)</option></select>
+          <select id="bufSel" class="dark-sel full"><option value="64">64 (1.3ms)</option><option value="128" selected>128 (2.7ms)</option><option value="256">256 (5.3ms)</option><option value="512">512 (10.7ms)</option></select>
         </div>
         <div><label>Crossfader Curve:</label>
           <select id="curveSel" class="dark-sel full"><option value="0">Constant Power</option><option value="1">Linear</option><option value="2">Cut</option></select>

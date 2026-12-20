@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -557,11 +558,19 @@ struct Host {
         std::sort(files.begin(), files.end(), cmp);
 
         for (const auto& e : dirs) {
-            items.push_back({{"name", pathToUtf8(e.path().filename())}, {"path", pathToUtf8(e.path())}, {"isDir", true}});
+            items.push_back({{"name", pathToUtf8(e.path().filename())}, {"path", pathToUtf8(e.path())}, {"isDir", true}, {"mtime", 0}, {"size", 0}});
         }
         for (const auto& e : files) {
             std::string p8 = pathToUtf8(e.path());
             const fdj::TrackMeta* m = library.find(p8);
+            std::error_code fec;
+            uint64_t fsize = e.file_size(fec);
+            if (fec) fsize = 0;
+            int64_t mtime = 0;
+            auto fwt = e.last_write_time(fec);
+            if (!fec) {
+                mtime = std::chrono::duration_cast<std::chrono::seconds>(fwt.time_since_epoch()).count();
+            }
             items.push_back({
                 {"name", pathToUtf8(e.path().filename())},
                 {"title", pathToUtf8(e.path().stem())},
@@ -569,6 +578,8 @@ struct Host {
                 {"ext", pathToUtf8(e.path().extension())},
                 {"isDir", false},
                 {"isVideo", isVideoExt(e.path())},
+                {"size", fsize},
+                {"mtime", mtime},
                 {"bpm", m ? m->bpm : 0.0},
                 {"key", m ? m->camelot : ""},
                 {"duration", m ? m->durationSec : 0.0},
@@ -627,6 +638,19 @@ struct Host {
         if (out) out << cols.dump(2);
     }
 
+    json loadSessionDb() {
+        std::ifstream in(utf8ToPath(dataFile("freedomdj_session.json")));
+        if (in) {
+            try { json j; in >> j; if (j.is_object()) return j; } catch (...) {}
+        }
+        return json::object();
+    }
+
+    void saveSessionDb(const json& sess) {
+        std::ofstream out(utf8ToPath(dataFile("freedomdj_session.json")), std::ios::trunc);
+        if (out) out << sess.dump(2);
+    }
+
     void sendInit() {
         json drives = json::array();
         DWORD mask = GetLogicalDrives();
@@ -646,6 +670,7 @@ struct Host {
         std::string musicDir = knownFolderUtf8(FOLDERID_Music);
         std::string videosDir = knownFolderUtf8(FOLDERID_Videos);
         std::string deskDir = knownFolderUtf8(FOLDERID_Desktop);
+        std::string dlDir = knownFolderUtf8(FOLDERID_Downloads);
 
         json monsJ = json::array();
         monsJ.push_back("Auto (HDMI / 2nd Monitor)");
@@ -656,11 +681,18 @@ struct Host {
             ? pathToUtf8(exeDir / "bibles")
             : "d:/freedomdj/bibles";
 
+        json sess = loadSessionDb();
+        std::string startDir = videosDir;
+        std::string savedDir = sess.value("currentDir", "");
+        if (!savedDir.empty() && std::filesystem::exists(utf8ToPath(savedDir), bibEc)) {
+            startDir = savedDir;
+        }
+
         postJson({
             {"type", "init"},
             {"mediaBase", server.baseUrl()},
             {"drives", drives},
-            {"folders", {{"music", musicDir}, {"videos", videosDir}, {"desktop", deskDir}, {"tests", "d:\\freedomdj\\tests\\data"}}},
+            {"folders", {{"downloads", dlDir}, {"music", musicDir}, {"videos", videosDir}, {"desktop", deskDir}, {"tests", "d:\\freedomdj\\tests\\data"}}},
             {"audioDevices", audioDevs},
             {"audioStatus", audioStatus},
             {"audioOk", audioOk},
@@ -668,15 +700,16 @@ struct Host {
             {"appVersion", fdj_updater::kAppVersion},
             {"songsFile", dataFile("freedomdj_songs.json")},
             {"biblesDir", biblesDir},
+            {"session", sess},
             {"images", loadImagesDb()},
             {"bgCollections", loadBgCollectionsDb()},
             {"samplerPads", pads}
         });
-        sendDirListing(videosDir);
+        sendDirListing(startDir);
         checkUpdatesAsync(true); // Silent background check against GitHub Releases!
     }
 
-    void handleMessage(const std::string& raw) {
+    void handleMessage(const std::string& raw, const std::vector<std::string>& droppedFiles = {}) {
         json msg;
         try { msg = json::parse(raw); } catch (...) { return; }
         std::string cmd = msg.value("cmd", "");
@@ -726,6 +759,34 @@ struct Host {
         }
         else if (cmd == "toggleVideoOut") {
             toggleVideoOut(msg.value("open", !videoOutVisible), msg.value("monitor", -2));
+        }
+        else if (cmd == "saveSession") {
+            if (msg.contains("session") && msg["session"].is_object()) saveSessionDb(msg["session"]);
+        }
+        else if (cmd == "externalDrop") {
+            std::string target = msg.value("target", "automix");
+            json items = json::array();
+            for (const auto& p : droppedFiles) {
+                auto fp = utf8ToPath(p);
+                std::error_code ec;
+                if (std::filesystem::is_directory(fp, ec)) {
+                    if (target == "browser") { sendDirListing(p); return; }
+                    for (auto& e : std::filesystem::directory_iterator(fp, std::filesystem::directory_options::skip_permission_denied, ec)) {
+                        if (e.is_regular_file(ec) && isMediaExt(e.path())) {
+                            items.push_back({{"path", pathToUtf8(e.path())}, {"title", pathToUtf8(e.path().stem())}});
+                        }
+                    }
+                } else if (std::filesystem::is_regular_file(fp, ec) && isMediaExt(fp)) {
+                    items.push_back({{"path", p}, {"title", pathToUtf8(fp.stem())}});
+                }
+            }
+            if (!items.empty()) {
+                if (target == "deck") {
+                    loadDeckAsync(d, items[0]["path"].get<std::string>());
+                } else {
+                    postJson({{"type", "externalFilesDropped"}, {"target", target}, {"items", items}});
+                }
+            }
         }
         else if (cmd == "saveSongs") {
             if (msg.contains("songs") && msg["songs"].is_array()) saveSongsDb(msg["songs"]);
@@ -1011,7 +1072,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
     int defW = 0;
     for (int i = 0; i < int(host.wasapiDevs.size()); ++i)
         if (host.wasapiDevs[i].isDefault) { defW = i; break; }
-    host.startAudio(defW, 256, false);
+    host.startAudio(defW, 128, false);
 
     std::error_code webEc;
     std::string webRoot = std::filesystem::exists(host.exeDir / "web", webEc)
@@ -1046,9 +1107,35 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
                     EventRegistrationToken tok{};
                     auto* msgHandler = makeCallback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
                         [&host](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                            std::vector<std::string> dropped;
+                            ICoreWebView2WebMessageReceivedEventArgs2* args2 = nullptr;
+                            if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&args2))) && args2) {
+                                ICoreWebView2ObjectCollectionView* objs = nullptr;
+                                if (SUCCEEDED(args2->get_AdditionalObjects(&objs)) && objs) {
+                                    UINT count = 0;
+                                    objs->get_Count(&count);
+                                    for (UINT i = 0; i < count; ++i) {
+                                        IUnknown* unk = nullptr;
+                                        if (SUCCEEDED(objs->GetValueAtIndex(i, &unk)) && unk) {
+                                            ICoreWebView2File* f = nullptr;
+                                            if (SUCCEEDED(unk->QueryInterface(IID_PPV_ARGS(&f))) && f) {
+                                                LPWSTR fp = nullptr;
+                                                if (SUCCEEDED(f->get_Path(&fp)) && fp) {
+                                                    dropped.push_back(wideToUtf8(fp));
+                                                    CoTaskMemFree(fp);
+                                                }
+                                                f->Release();
+                                            }
+                                            unk->Release();
+                                        }
+                                    }
+                                    objs->Release();
+                                }
+                                args2->Release();
+                            }
                             LPWSTR raw = nullptr;
                             if (SUCCEEDED(args->get_WebMessageAsJson(&raw)) && raw) {
-                                host.handleMessage(wideToUtf8(raw));
+                                host.handleMessage(wideToUtf8(raw), dropped);
                                 CoTaskMemFree(raw);
                             }
                             return S_OK;

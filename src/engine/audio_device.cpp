@@ -57,6 +57,8 @@ bool AudioDevice::start(unsigned sampleRate, unsigned bufferFrames, RenderCallba
     cfg.playback.channels = 2;
     cfg.sampleRate = sampleRate;
     cfg.periodSizeInFrames = bufferFrames;
+    cfg.periods = 2;
+    cfg.performanceProfile = ma_performance_profile_low_latency;
     cfg.dataCallback = dataCallback;
     cfg.pUserData = impl_.get();
     cfg.wasapi.noAutoConvertSRC = false;

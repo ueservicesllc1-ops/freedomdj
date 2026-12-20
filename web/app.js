@@ -3,6 +3,11 @@
   const post = (obj) => {
     if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(obj);
   };
+  const postFiles = (obj, files) => {
+    if (window.chrome && window.chrome.webview && window.chrome.webview.postMessageWithAdditionalObjects) {
+      window.chrome.webview.postMessageWithAdditionalObjects(obj, Array.from(files));
+    }
+  };
 
   const state = {
     mediaBase: "",
@@ -12,6 +17,8 @@
     waveZoom: 10.0,
     currentDir: "",
     parentDir: "",
+    fileSort: "recent",
+    pinnedFiles: [],
     items: [],
     selectedItem: null,
     sidelist: [],
@@ -35,6 +42,38 @@
   };
   const LOOP_BEATS = [0.5, 1, 2, 4, 8, 16];
   const LOOP_LBLS = ["1/2", "1", "2", "4", "8", "16"];
+
+  const fmtSize = (b) => {
+    if (!b || b <= 0) return "";
+    if (b >= 1073741824) return (b / 1073741824).toFixed(1) + " GB";
+    if (b >= 1048576) return (b / 1048576).toFixed(1) + " MB";
+    return Math.max(1, Math.round(b / 1024)) + " KB";
+  };
+
+  let sessionSaveTimer = null;
+  let sessionRestored = false;
+  const saveSession = () => {
+    if (!sessionRestored) return;
+    clearTimeout(sessionSaveTimer);
+    sessionSaveTimer = setTimeout(() => {
+      post({
+        cmd: "saveSession",
+        session: {
+          currentDir: state.currentDir,
+          fileSort: state.fileSort,
+          pinnedFiles: state.pinnedFiles.slice(0, 200),
+          automixQueue: state.automixQueue,
+          automixFadeSec: state.automixFadeSec,
+          automixLoop: state.automixLoop,
+          svTab: state.svTab,
+          deck0: state.decks[0].path || "",
+          deck1: state.decks[1].path || "",
+          skin: document.body.dataset.skin || "dark",
+          layout: document.body.dataset.layout || "pro"
+        }
+      });
+    }, 250);
+  };
 
   const fmtTime = (sec) => {
     if (!sec || sec < 0) sec = 0;
@@ -460,14 +499,33 @@
     state.waveZoom = Math.max(4, Math.min(24, state.waveZoom + (e.deltaY > 0 ? 1.5 : -1.5)));
   });
 
+  // Instant low-latency transport triggers on pointerdown (zero mouse-release lag!)
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    const btn = e.target.closest("[data-act]");
+    if (btn) {
+      const act = btn.dataset.act, d = parseInt(btn.dataset.deck, 10);
+      if (act === "togglePlay") { e.preventDefault(); post({ cmd: "togglePlay", deck: d }); return; }
+      if (act === "cue") { e.preventDefault(); post({ cmd: "cue", deck: d }); return; }
+      if (act === "sync") { e.preventDefault(); post({ cmd: "sync", deck: d }); return; }
+    }
+    const pad = e.target.closest(".hw-pad");
+    if (pad) {
+      const d = parseInt(pad.dataset.deck, 10), i = parseInt(pad.dataset.pad, 10), mode = state.decks[d].padMode;
+      e.preventDefault();
+      if (mode === 0) post({ cmd: "hotCue", deck: d, idx: i });
+      else if (mode === 1) post({ cmd: "loop", deck: d, beats: [0.25, 0.5, 1, 2][i] });
+      else if (mode === 2) post({ cmd: "loop", deck: d, beats: [1, 2, 4, 8][i] });
+      else post({ cmd: "sampler", pad: d * 4 + i });
+    }
+  });
+
   // Buttons & Actions
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-act]");
     if (btn) {
       const act = btn.dataset.act, d = parseInt(btn.dataset.deck, 10), dk = state.decks[d];
-      if (act === "togglePlay") post({ cmd: "togglePlay", deck: d });
-      else if (act === "cue") post({ cmd: "cue", deck: d });
-      else if (act === "sync") post({ cmd: "sync", deck: d });
+      if (act === "togglePlay" || act === "cue" || act === "sync") return; // already fired on pointerdown!
       else if (act === "keyLock") post({ cmd: "keyLock", deck: d, on: !dk.keyLock });
       else if (act === "slip") post({ cmd: "slip", deck: d, on: !dk.slip });
       else if (act === "brake") post({ cmd: "brake", deck: d });
@@ -475,14 +533,6 @@
       else if (act === "loopHalf") { dk.loopIdx = Math.max(0, dk.loopIdx - 1); document.getElementById(`loopVal${d}`).textContent = LOOP_LBLS[dk.loopIdx]; if (dk.loop) post({ cmd: "loop", deck: d, beats: LOOP_BEATS[dk.loopIdx] }); }
       else if (act === "loopDbl") { dk.loopIdx = Math.min(5, dk.loopIdx + 1); document.getElementById(`loopVal${d}`).textContent = LOOP_LBLS[dk.loopIdx]; if (dk.loop) post({ cmd: "loop", deck: d, beats: LOOP_BEATS[dk.loopIdx] }); }
       else if (act === "loopToggle") { if (dk.loop) post({ cmd: "loopOff", deck: d }); else post({ cmd: "loop", deck: d, beats: LOOP_BEATS[dk.loopIdx] }); }
-    }
-    const pad = e.target.closest(".hw-pad");
-    if (pad) {
-      const d = parseInt(pad.dataset.deck, 10), i = parseInt(pad.dataset.pad, 10), mode = state.decks[d].padMode;
-      if (mode === 0) post({ cmd: "hotCue", deck: d, idx: i });
-      else if (mode === 1) post({ cmd: "loop", deck: d, beats: [0.25, 0.5, 1, 2][i] });
-      else if (mode === 2) post({ cmd: "loop", deck: d, beats: [1, 2, 4, 8][i] });
-      else post({ cmd: "sampler", pad: d * 4 + i });
     }
     const ptab = e.target.closest(".ptab");
     if (ptab) {
@@ -1488,31 +1538,71 @@
     setTimeout(() => { window.FreedomCloud.init(); post({ cmd: "fetchB2Manifest" }); }, 600);
   }
 
-  // Browser + Drag & Drop onto Deck A / Deck B
+  // Browser + External/Internal Drag & Drop onto Deck A / Deck B / File Organizer
   document.getElementById("btnUp").onclick = () => { if (state.parentDir) post({ cmd: "listDir", dir: state.parentDir }); };
   document.getElementById("btnOpenA").onclick = () => post({ cmd: "openDialog", deck: 0 });
   document.getElementById("btnOpenB").onclick = () => post({ cmd: "openDialog", deck: 1 });
   document.getElementById("searchBox").oninput = () => renderFileTable();
+  const fileSortSel = document.getElementById("fileSortSel");
+  if (fileSortSel) {
+    fileSortSel.onchange = (e) => { state.fileSort = e.target.value; renderFileTable(); saveSession(); };
+  }
+
+  // Prevent browser from navigating away when dragging external files anywhere
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => e.preventDefault());
 
   [0, 1].forEach((d) => {
     const panel = document.getElementById(`deckPanel${d}`);
-    panel.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; panel.classList.add("drag-over"); });
+    panel.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; panel.classList.add("drag-over"); });
     panel.addEventListener("dragleave", () => panel.classList.remove("drag-over"));
     panel.addEventListener("drop", (e) => {
       e.preventDefault(); panel.classList.remove("drag-over");
       document.body.classList.remove("is-dragging");
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        postFiles({ cmd: "externalDrop", target: "deck", deck: d }, e.dataTransfer.files);
+        return;
+      }
       const p = e.dataTransfer.getData("text/plain");
       if (p) post({ cmd: "load", deck: d, path: p });
     });
+  });
+
+  // Allow dropping external files/folders from Desktop/Explorer into the File Organizer (left of Automix)
+  const filePane = document.getElementById("file-pane");
+  filePane.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; filePane.classList.add("drag-over"); });
+  filePane.addEventListener("dragleave", () => filePane.classList.remove("drag-over"));
+  filePane.addEventListener("drop", (e) => {
+    e.preventDefault(); filePane.classList.remove("drag-over");
+    document.body.classList.remove("is-dragging");
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      postFiles({ cmd: "externalDrop", target: "browser" }, e.dataTransfer.files);
+    }
   });
 
   function renderFileTable() {
     const q = document.getElementById("searchBox").value.toLowerCase();
     const tb = document.getElementById("fileBody");
     tb.innerHTML = "";
+    const dirs = state.items.filter((x) => x.isDir);
+    const files = state.items.filter((x) => !x.isDir);
+    // Merge any pinned external files dropped into the organizer
+    const seenPaths = new Set(files.map((x) => x.path));
+    const pinned = (state.pinnedFiles || []).filter((x) => !seenPaths.has(x.path));
+    const allFiles = [...pinned, ...files];
+
+    const sortMode = state.fileSort || "recent";
+    allFiles.sort((a, b) => {
+      if (sortMode === "name") return (a.title || a.name || "").localeCompare(b.title || b.name || "");
+      if (sortMode === "size_desc") return (b.size || 0) - (a.size || 0);
+      if (sortMode === "size_asc") return (a.size || 0) - (b.size || 0);
+      return (b.mtime || 0) - (a.mtime || 0); // default: newest downloaded/added first!
+    });
+
+    const ordered = [...dirs, ...allFiles];
     let cnt = 0;
-    for (const it of state.items) {
-      if (!it.isDir && q && !it.name.toLowerCase().includes(q)) continue;
+    for (const it of ordered) {
+      if (!it.isDir && q && !((it.name || it.title || "").toLowerCase().includes(q))) continue;
       cnt++;
       const tr = document.createElement("tr");
       if (!it.isDir) {
@@ -1531,8 +1621,9 @@
         tr.addEventListener("dragend", () => document.body.classList.remove("is-dragging"));
       }
       tr.innerHTML = it.isDir
-        ? `<td colspan="5" style="color:#f5c542;font-weight:600">&#128193; ${it.name}</td>`
+        ? `<td colspan="6" style="color:#f5c542;font-weight:600">&#128193; ${it.name}</td>`
         : `<td>${it.isVideo ? "&#127916; " : "&#9835; "}${it.title}</td>
+           <td style="color:#7e889a;font-size:10.5px">${fmtSize(it.size)}</td>
            <td style="color:#8b94a3">${it.duration ? fmtTime(it.duration) : ""}</td>
            <td>${it.bpm ? it.bpm.toFixed(1) : ""}</td>
            <td style="color:#48d0ff">${it.key || ""}</td>
@@ -1582,6 +1673,7 @@
       document.querySelectorAll(".svt").forEach((x) => x.classList.toggle("active", x.dataset.sv === "automix"));
     }
     renderSideview();
+    saveSession();
   }
 
   function popNextAutomix() {
@@ -1589,6 +1681,7 @@
     const next = state.automixQueue.shift();
     if (state.automixLoop) state.automixQueue.push(next);
     renderSideview();
+    saveSession();
     return next;
   }
 
@@ -1731,12 +1824,14 @@
     });
   });
 
-  // ---- Automix Bottom Transport Bar (Prev | Play/Pause | Stop | Next) ----
-  document.getElementById("amxPrev").onclick = () => {
+  // ---- Automix Bottom Transport Bar (Prev | Play/Pause | Stop | Next — instant pointerdown!) ----
+  document.getElementById("amxPrev").onpointerdown = (e) => {
+    if (e.button !== 0) return;
     const active = state.xf <= 0.5 ? 0 : 1;
     post({ cmd: "seek", deck: active, sec: 0 });
   };
-  document.getElementById("amxPlay").onclick = () => {
+  document.getElementById("amxPlay").onpointerdown = (e) => {
+    if (e.button !== 0) return;
     const p0 = state.decks[0].playing, p1 = state.decks[1].playing;
     if (!p0 && !p1) {
       if (state.automixQueue.length || state.decks[0].path) startAutomix();
@@ -1746,22 +1841,27 @@
       post({ cmd: "togglePlay", deck: active });
     }
   };
-  document.getElementById("amxStop").onclick = () => {
+  document.getElementById("amxStop").onpointerdown = (e) => {
+    if (e.button !== 0) return;
     state.automix = false;
     state.automixFading = false;
     post({ cmd: "pause", deck: 0 });
     post({ cmd: "pause", deck: 1 });
     renderSideview();
   };
-  document.getElementById("amxNext").onclick = () => triggerMixNow();
+  document.getElementById("amxNext").onpointerdown = (e) => { if (e.button === 0) triggerMixNow(); };
 
-  // Allow Drag & Drop directly from Browser into SideView (Automix queue!)
+  // Allow Drag & Drop from Browser OR directly from Windows Explorer / Desktop into Automix!
   const svPane = document.getElementById("sideview-pane");
-  svPane.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; svPane.classList.add("drag-over"); });
+  svPane.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; svPane.classList.add("drag-over"); });
   svPane.addEventListener("dragleave", () => svPane.classList.remove("drag-over"));
   svPane.addEventListener("drop", (e) => {
     e.preventDefault(); svPane.classList.remove("drag-over");
     document.body.classList.remove("is-dragging");
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      postFiles({ cmd: "externalDrop", target: "automix" }, e.dataTransfer.files);
+      return;
+    }
     const p = e.dataTransfer.getData("text/plain");
     if (p) addToAutomix(p);
   });
@@ -1771,7 +1871,7 @@
     b.classList.toggle("active", b.dataset.sv === state.svTab);
     b.onclick = () => {
       document.querySelectorAll(".svt").forEach((x) => x.classList.remove("active"));
-      b.classList.add("active"); state.svTab = b.dataset.sv; renderSideview();
+      b.classList.add("active"); state.svTab = b.dataset.sv; renderSideview(); saveSession();
     };
   });
   function renderSideview() {
@@ -1815,19 +1915,19 @@
         else startAutomix();
       };
       document.getElementById("amxNowBtn").onclick = () => triggerMixNow();
-      document.getElementById("amxFadeSel").onchange = (e) => { state.automixFadeSec = parseInt(e.target.value, 10); };
-      document.getElementById("amxLoopBtn").onclick = () => { state.automixLoop = !state.automixLoop; renderSideview(); };
-      document.getElementById("amxClrBtn").onclick = () => { state.automixQueue = []; renderSideview(); };
+      document.getElementById("amxFadeSel").onchange = (e) => { state.automixFadeSec = parseInt(e.target.value, 10); saveSession(); };
+      document.getElementById("amxLoopBtn").onclick = () => { state.automixLoop = !state.automixLoop; renderSideview(); saveSession(); };
+      document.getElementById("amxClrBtn").onclick = () => { state.automixQueue = []; renderSideview(); saveSession(); };
       body.querySelectorAll("[data-amx-up]").forEach((b) => b.onclick = () => {
         const i = parseInt(b.dataset.amxUp, 10);
-        if (i > 0) { [state.automixQueue[i-1], state.automixQueue[i]] = [state.automixQueue[i], state.automixQueue[i-1]]; renderSideview(); }
+        if (i > 0) { [state.automixQueue[i-1], state.automixQueue[i]] = [state.automixQueue[i], state.automixQueue[i-1]]; renderSideview(); saveSession(); }
       });
       body.querySelectorAll("[data-amx-dn]").forEach((b) => b.onclick = () => {
         const i = parseInt(b.dataset.amxDn, 10);
-        if (i < state.automixQueue.length - 1) { [state.automixQueue[i+1], state.automixQueue[i]] = [state.automixQueue[i], state.automixQueue[i+1]]; renderSideview(); }
+        if (i < state.automixQueue.length - 1) { [state.automixQueue[i+1], state.automixQueue[i]] = [state.automixQueue[i], state.automixQueue[i+1]]; renderSideview(); saveSession(); }
       });
       body.querySelectorAll("[data-amx-rm]").forEach((b) => b.onclick = () => {
-        state.automixQueue.splice(parseInt(b.dataset.amxRm, 10), 1); renderSideview();
+        state.automixQueue.splice(parseInt(b.dataset.amxRm, 10), 1); renderSideview(); saveSession();
       });
     } else if (state.svTab === "images") {
       const noneSv = `<div class="sv-img-card ${!activeImgId && lyricsState.mode === "image" ? "live" : ""}" id="svNoneImg" title="Sin Imagen (Negro)">
@@ -1892,6 +1992,7 @@
         }
         const ft = document.getElementById("folderTree");
         ft.innerHTML = `<div class="ft-sec">Library</div>
+          <div class="ft-item" data-dir="${m.folders.downloads}">&#11015; Descargas</div>
           <div class="ft-item" data-dir="${m.folders.videos}">&#127916; Videos</div>
           <div class="ft-item" data-dir="${m.folders.music}">&#9835; Music Library</div>
           <div class="ft-item" data-dir="${m.folders.desktop}">&#128421; Desktop</div>
@@ -1905,9 +2006,41 @@
             post({ cmd: "listDir", dir: el.dataset.dir });
           };
         });
+        // Restore last session (Automix queue, File Organizer sort/pinned files, Skin, Layout, Decks)
+        const sess = m.session || {};
+        if (sess.fileSort) { state.fileSort = sess.fileSort; if (fileSortSel) fileSortSel.value = sess.fileSort; }
+        if (Array.isArray(sess.pinnedFiles)) state.pinnedFiles = sess.pinnedFiles;
+        if (Array.isArray(sess.automixQueue)) state.automixQueue = sess.automixQueue;
+        if (sess.automixFadeSec) state.automixFadeSec = sess.automixFadeSec;
+        if (sess.automixLoop !== undefined) state.automixLoop = !!sess.automixLoop;
+        if (sess.svTab) {
+          state.svTab = sess.svTab;
+          document.querySelectorAll(".svt").forEach((x) => x.classList.toggle("active", x.dataset.sv === state.svTab));
+        }
+        if (sess.skin) applySkin(sess.skin);
+        if (sess.layout) applyLayout(sess.layout);
+        renderSideview();
+        if (sess.deck0) post({ cmd: "load", deck: 0, path: sess.deck0 });
+        if (sess.deck1) post({ cmd: "load", deck: 1, path: sess.deck1 });
+        sessionRestored = true;
+      } else if (m.type === "externalFilesDropped") {
+        const items = m.items || [];
+        if (m.target === "browser") {
+          const now = Math.floor(Date.now() / 1000);
+          for (const it of items) {
+            if (!state.pinnedFiles.some((x) => x.path === it.path)) {
+              state.pinnedFiles.unshift({ name: it.title, title: it.title, path: it.path, ext: it.path.split(".").pop(), isDir: false, isVideo: /\.(mp4|mov|m4v|wmv|mkv|webm)$/i.test(it.path), mtime: now, size: 0 });
+            }
+          }
+          renderFileTable();
+          saveSession();
+        } else {
+          for (const it of items) addToAutomix(it.path, it.title);
+        }
       } else if (m.type === "dirListing") {
         state.currentDir = m.dir; state.parentDir = m.parent; state.items = m.items;
         renderFileTable();
+        saveSession();
       } else if (m.type === "deckLoading") {
         document.getElementById(`title${m.deck}`).textContent = `Loading ${m.name}...`;
       } else if (m.type === "deckLoaded") {
@@ -1919,6 +2052,7 @@
         document.getElementById(`bpm${m.deck}`).textContent = m.bpm > 0 ? m.bpm.toFixed(2) : "--.--";
         document.getElementById(`jogBpm${m.deck}`).textContent = m.bpm > 0 ? m.bpm.toFixed(2) : "--.--";
         loadVideoMedia(m.deck, m.path, m.isVideo);
+        saveSession();
         state.automixLoading[m.deck] = false;
         if (state.automixPendingPlay[m.deck]) {
           state.automixPendingPlay[m.deck] = false;
@@ -2102,6 +2236,7 @@
     document.body.dataset.layout = valid;
     if (layoutSel) layoutSel.value = valid;
     try { localStorage.setItem("fdj_layout", valid); } catch {}
+    saveSession();
   }
   if (layoutSel) {
     layoutSel.onchange = (e) => applyLayout(e.target.value);
@@ -2115,6 +2250,7 @@
     document.body.dataset.skin = valid;
     if (skinSel) skinSel.value = valid;
     try { localStorage.setItem("fdj_skin", valid); } catch {}
+    saveSession();
   }
   if (skinSel) {
     skinSel.onchange = (e) => applySkin(e.target.value);

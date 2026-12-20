@@ -119,6 +119,8 @@ private:
     bool wasPlaying_ = false;
     bool wasKeyLock_ = false;
     bool inputEnded_ = false;
+    bool needPrime_ = false;
+    size_t discard_ = 0;
     double lastRatio_ = 1.0, lastPitch_ = 1.0;
 };
 

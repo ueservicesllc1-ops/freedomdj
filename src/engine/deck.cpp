@@ -120,11 +120,11 @@ void Deck::render(float* out, unsigned frames, float mixGain) {
     // Pending seek (from UI): apply even while paused so cue/hot cues respond.
     double req = seekTo_.exchange(-1.0);
     bool kl = keyLock_.load();
-    if (req >= 0) { position_.store(req); rb_->reset(); inputEnded_ = false; }
-    if (kl != wasKeyLock_) { rb_->reset(); inputEnded_ = false; wasKeyLock_ = kl; }
+    if (req >= 0) { position_.store(req); rb_->reset(); inputEnded_ = false; needPrime_ = true; }
+    if (kl != wasKeyLock_) { rb_->reset(); inputEnded_ = false; needPrime_ = true; wasKeyLock_ = kl; }
 
     bool playing = playing_.load();
-    if (playing && !wasPlaying_) { rb_->reset(); inputEnded_ = false; brakeFactor_ = 1.0f; slipPos_ = position_.load(); }
+    if (playing && !wasPlaying_) { rb_->reset(); inputEnded_ = false; needPrime_ = true; brakeFactor_ = 1.0f; slipPos_ = position_.load(); }
     wasPlaying_ = playing;
     if (!playing) { peak_.store(0.0f); return; }
 
@@ -199,6 +199,20 @@ void Deck::renderStretch(float* out, unsigned frames, float g, const Track* t) {
     if (ratio != lastRatio_) { rb_->setTimeRatio(ratio); lastRatio_ = ratio; }
     if (pitch != lastPitch_) { rb_->setPitchScale(pitch); lastPitch_ = pitch; }
 
+    if (needPrime_) {
+        needPrime_ = false;
+        size_t pad = rb_->getPreferredStartPad();
+        discard_ = rb_->getStartDelay();
+        while (pad > 0) {
+            size_t chunk = std::min(pad, kMaxChunk);
+            std::fill_n(inL_.data(), chunk, 0.0f);
+            std::fill_n(inR_.data(), chunk, 0.0f);
+            const float* in[2] = { inL_.data(), inR_.data() };
+            rb_->process(in, chunk, false);
+            pad -= chunk;
+        }
+    }
+
     double pos = position_.load();
     float peak = 0.0f;
     unsigned produced = 0;
@@ -207,6 +221,12 @@ void Deck::renderStretch(float* out, unsigned frames, float g, const Track* t) {
     while (produced < frames && guard++ < 64) {
         int avail = rb_->available();
         if (avail > 0) {
+            if (discard_ > 0) {
+                size_t drop = std::min<size_t>({size_t(avail), discard_, kMaxChunk});
+                float* o[2] = { outL_.data(), outR_.data() };
+                discard_ -= rb_->retrieve(o, drop);
+                continue;
+            }
             size_t n = std::min<size_t>({size_t(avail), size_t(frames - produced), kMaxChunk});
             float* o[2] = { outL_.data(), outR_.data() };
             n = rb_->retrieve(o, n);

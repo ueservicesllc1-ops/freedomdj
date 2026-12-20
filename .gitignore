@@ -13,5 +13,6 @@ recordings/
 es/
 en/
 freedomdj_library.tsv*
+freedomdj_session.json
 freedomdj_images.json
 freedomdj_bg_collections.json

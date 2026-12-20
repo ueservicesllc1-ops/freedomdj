@@ -397,3 +397,92 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 ::-webkit-scrollbar { width: 7px; height: 7px; }
 ::-webkit-scrollbar-track { background: #111318; }
 ::-webkit-scrollbar-thumb { background: #333842; border-radius: 4px; }
+
+/* ============================================================================
+   RESPONSIVE LAPTOP SCALING (1280x720, 1366x768, 1440x900, 1536x864, etc.)
+   ============================================================================ */
+#file-pane.drag-over { box-shadow: inset 0 0 0 2px #48d0ff; }
+
+@media (max-width: 1480px) {
+  .tb-left, .tb-right { gap: 6px; }
+  .tb-meta { display: none; }
+  .deck-panel { min-width: 330px; padding: 5px; gap: 4px; }
+  .deck-controls { min-width: 148px; max-width: 240px; }
+  .deck-platter-col { width: 172px; }
+  .jog-shell { width: 164px; height: 164px; }
+  .jog-center { width: 78px; height: 78px; }
+  .digital-hud { width: 166px; height: 176px; padding: 8px 9px; }
+  .dh-big-time { font-size: 27px; }
+  #center-mixer { min-width: 360px; max-width: 440px; padding: 5px 8px; }
+  #folder-pane { width: 155px; min-width: 110px; }
+  #sideview-pane { width: 265px; min-width: 195px; }
+  #info-pane { width: 175px; min-width: 130px; }
+}
+
+@media (max-width: 1260px) {
+  #topbar { height: 32px; padding: 0 8px; }
+  .brand { font-size: 12.5px; }
+  .tb-lbl { display: none; }
+  .tb-pill { padding: 2px 6px; font-size: 9.5px; }
+  .tb-vol input[type=range] { width: 62px; }
+  .deck-panel { min-width: 270px; padding: 4px; }
+  .deck-controls { min-width: 126px; max-width: 190px; }
+  .hw-pad { height: 32px; font-size: 9.5px; }
+  .knob { width: 30px; height: 30px; }
+  .knob::after { height: 8px; transform-origin: 50% 12px; }
+  .deck-platter-col { width: 146px; }
+  .jog-shell { width: 140px; height: 140px; }
+  .jog-center { width: 66px; height: 66px; }
+  .tonearm { width: 38px; height: 96px; }
+  .digital-hud { width: 144px; height: 154px; padding: 6px 8px; }
+  .dh-big-time { font-size: 23px; }
+  .deck-pitch-col { width: 38px; }
+  .match-btn { width: 36px; font-size: 8.5px; }
+  #center-mixer { min-width: 310px; max-width: 390px; padding: 4px 6px; }
+  .src-btn { font-size: 9px; padding: 4px 2px; }
+  #folder-pane { width: 132px; }
+  #sideview-pane { width: 225px; }
+  #info-pane { width: 150px; }
+}
+
+@media (max-width: 1040px) {
+  #info-pane, .pane-splitter[data-right="info-pane"] { display: none; }
+}
+
+@media (max-height: 830px) {
+  #rhythm-wrap { height: 76px; }
+  #decks-row { height: 354px; }
+  .deck-lcd { height: 48px; }
+  .lcd-title { font-size: 12px; }
+  .st-bpm { font-size: 13.5px; }
+  .ov-canvas { height: 16px; }
+  .hw-pad { height: 34px; }
+  .knob { width: 32px; height: 32px; }
+  .knob::after { height: 9px; transform-origin: 50% 12.5px; }
+  .jog-shell { width: 158px; height: 158px; }
+  .jog-center { width: 74px; height: 74px; }
+  .digital-hud { width: 164px; height: 166px; padding: 7px 9px; }
+  .dh-big-time { font-size: 26px; }
+  .dh-bars { height: 22px; }
+  .tr-btn { height: 28px; }
+  .mix-top { height: 152px; }
+  .mix-mid { height: 88px; }
+  .knob.sm { width: 22px; height: 22px; }
+  .knob.sm::after { height: 6px; transform-origin: 50% 8.5px; }
+}
+
+@media (max-height: 730px) {
+  #rhythm-wrap { height: 62px; }
+  #decks-row { height: 314px; }
+  .deck-lcd { height: 44px; }
+  .hw-pad { height: 28px; padding-bottom: 3px; }
+  .ptab { padding: 2px; font-size: 8.5px; }
+  .jog-shell { width: 136px; height: 136px; }
+  .jog-center { width: 64px; height: 64px; }
+  .digital-hud { width: 146px; height: 144px; padding: 5px 8px; }
+  .dh-big-time { font-size: 22px; }
+  .dh-bars { height: 16px; }
+  .mix-top { height: 124px; }
+  .mix-mid { height: 76px; }
+  .mix-bottom { height: 24px; }
+}

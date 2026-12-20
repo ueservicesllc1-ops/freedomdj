@@ -1554,28 +1554,36 @@
 
   [0, 1].forEach((d) => {
     const panel = document.getElementById(`deckPanel${d}`);
-    panel.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; panel.classList.add("drag-over"); });
+    panel.addEventListener("dragover", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      e.dataTransfer.dropEffect = (e.dataTransfer.types && e.dataTransfer.types.includes("Files")) ? "copy" : "move";
+      panel.classList.add("drag-over");
+    });
     panel.addEventListener("dragleave", () => panel.classList.remove("drag-over"));
     panel.addEventListener("drop", (e) => {
-      e.preventDefault(); panel.classList.remove("drag-over");
+      e.preventDefault(); e.stopPropagation(); panel.classList.remove("drag-over");
       document.body.classList.remove("is-dragging");
+      const p = e.dataTransfer.getData("text/plain");
+      if (p) { post({ cmd: "load", deck: d, path: p }); return; }
       if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
         postFiles({ cmd: "externalDrop", target: "deck", deck: d }, e.dataTransfer.files);
-        return;
       }
-      const p = e.dataTransfer.getData("text/plain");
-      if (p) post({ cmd: "load", deck: d, path: p });
     });
   });
 
   // Allow dropping external files/folders from Desktop/Explorer into the File Organizer (left of Automix)
   const filePane = document.getElementById("file-pane");
-  filePane.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; filePane.classList.add("drag-over"); });
+  filePane.addEventListener("dragover", (e) => {
+    if (e.dataTransfer.types && e.dataTransfer.types.includes("Files")) {
+      e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; filePane.classList.add("drag-over");
+    }
+  });
   filePane.addEventListener("dragleave", () => filePane.classList.remove("drag-over"));
   filePane.addEventListener("drop", (e) => {
-    e.preventDefault(); filePane.classList.remove("drag-over");
+    filePane.classList.remove("drag-over");
     document.body.classList.remove("is-dragging");
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      e.preventDefault(); e.stopPropagation();
       postFiles({ cmd: "externalDrop", target: "browser" }, e.dataTransfer.files);
     }
   });
@@ -1609,7 +1617,7 @@
         tr.draggable = true;
         tr.addEventListener("dragstart", (e) => {
           document.body.classList.add("is-dragging");
-          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.effectAllowed = "copyMove";
           e.dataTransfer.setData("text/plain", it.path);
           const ghost = document.createElement("div");
           ghost.className = "drag-ghost";
@@ -1853,17 +1861,20 @@
 
   // Allow Drag & Drop from Browser OR directly from Windows Explorer / Desktop into Automix!
   const svPane = document.getElementById("sideview-pane");
-  svPane.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; svPane.classList.add("drag-over"); });
+  svPane.addEventListener("dragover", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    e.dataTransfer.dropEffect = (e.dataTransfer.types && e.dataTransfer.types.includes("Files")) ? "copy" : "move";
+    svPane.classList.add("drag-over");
+  });
   svPane.addEventListener("dragleave", () => svPane.classList.remove("drag-over"));
   svPane.addEventListener("drop", (e) => {
-    e.preventDefault(); svPane.classList.remove("drag-over");
+    e.preventDefault(); e.stopPropagation(); svPane.classList.remove("drag-over");
     document.body.classList.remove("is-dragging");
+    const p = e.dataTransfer.getData("text/plain");
+    if (p) { addToAutomix(p); return; }
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       postFiles({ cmd: "externalDrop", target: "automix" }, e.dataTransfer.files);
-      return;
     }
-    const p = e.dataTransfer.getData("text/plain");
-    if (p) addToAutomix(p);
   });
 
   // SideView Tabs

@@ -13,7 +13,7 @@
 
 namespace fdj_updater {
 
-inline constexpr const char* kAppVersion = "1.2.0";
+inline constexpr const char* kAppVersion = "1.3.0";
 inline constexpr const char* kGithubOwner = "ueservicesllc1-ops";
 inline constexpr const char* kGithubRepo  = "freedomdj";
 

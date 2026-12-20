@@ -63,7 +63,7 @@ Write-Host "Compiling installer with Inno Setup 6..."
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
 
 # 5. Sign the final Windows Installer
-$setupExe = "$outDir\FreedomStudios_Setup_v1.2.0.exe"
+$setupExe = "$outDir\FreedomStudios_Setup_v1.3.0.exe"
 Sign-Binary $setupExe
 
 $sig = Get-AuthenticodeSignature $setupExe

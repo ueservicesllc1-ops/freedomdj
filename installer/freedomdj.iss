@@ -1,5 +1,5 @@
 #define MyAppName "Freedom Studios"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.3.0"
 #define MyAppPublisher "Freedom Labs"
 #define MyAppURL "https://github.com/ueservicesllc1-ops/freedomdj"
 #define MyAppExeName "freedomdj_pro.exe"

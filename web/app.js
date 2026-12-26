@@ -26,15 +26,18 @@
     samplerPads: [],
     svTab: "automix",
     automix: false,
-    automixFadeSec: 6,
-    automixSync: true,
+    automixFadeOn: true,
+    automixFadeSec: 3,
+    automixSync: false,
     automixLoop: false,
+    automixPhase: "idle", // idle | fadeout | waiting_load | fadein
     automixFading: false,
     automixFrom: 0,
     automixStartMs: 0,
     automixPendingPlay: [false, false],
     automixLoading: [false, false],
     automixFadeWhenReady: -1,
+    uiZoom: "auto",
     decks: [
       { title: "", path: "", isVideo: false, bpm: 0, firstBeat: 0, dur: 0, pos: 0, playing: false, rate: 1, vu: 0, waveform: [], wfRms: [], wfHigh: [], padMode: 0, loopIdx: 3, pfl: false },
       { title: "", path: "", isVideo: false, bpm: 0, firstBeat: 0, dur: 0, pos: 0, playing: false, rate: 1, vu: 0, waveform: [], wfRms: [], wfHigh: [], padMode: 0, loopIdx: 3, pfl: false }
@@ -63,13 +66,15 @@
           fileSort: state.fileSort,
           pinnedFiles: state.pinnedFiles.slice(0, 200),
           automixQueue: state.automixQueue,
+          automixFadeOn: state.automixFadeOn,
           automixFadeSec: state.automixFadeSec,
           automixLoop: state.automixLoop,
           svTab: state.svTab,
           deck0: state.decks[0].path || "",
           deck1: state.decks[1].path || "",
           skin: document.body.dataset.skin || "dark",
-          layout: document.body.dataset.layout || "pro"
+          layout: document.body.dataset.layout || "pro",
+          uiZoom: state.uiZoom || "auto"
         }
       });
     }, 250);
@@ -1672,7 +1677,14 @@
     document.getElementById("infoLoadB").onclick = () => post({ cmd: "load", deck: 1, path: it.path });
   }
 
-  // ---- Full VirtualDJ-style Automix Queue & Automatic Crossfade Engine ----
+  function setDeckFader(d, val) {
+    const v = Math.max(0, Math.min(1, val));
+    const cap = document.getElementById(`fadCap${d}`);
+    if (cap) cap.style.top = `${(1 - v) * 84 + 8}%`;
+    post({ cmd: "fader", deck: d, val: v });
+  }
+
+  // ---- Single-Deck Left (Deck A) Automix with Smooth Fade Out/In ----
   function addToAutomix(path, title) {
     const cleanTitle = title || path.split(/[\\/]/).pop().replace(/\.[^.]+$/, "");
     state.automixQueue.push({ path, title: cleanTitle });
@@ -1705,99 +1717,102 @@
 
   function startAutomix() {
     state.automix = true;
-    const p0 = state.decks[0].playing, p1 = state.decks[1].playing;
-    if (!p0 && !p1) {
-      // Put crossfader full LEFT (Deck A), load #1 -> Deck A (play) and #2 -> Deck B (ready!)
-      setXf(0);
-      if (state.decks[0].path && state.decks[0].dur > 0 && state.decks[0].pos < state.decks[0].dur - 1) {
-        post({ cmd: "play", deck: 0 });
-      } else {
-        loadNextIntoDeck(0, true);
-      }
-      if (!state.decks[1].path) loadNextIntoDeck(1, false);
-    } else if (p0 && !p1) {
-      setXf(0);
-      if (!state.decks[1].path) loadNextIntoDeck(1, false);
-    } else if (p1 && !p0) {
-      setXf(1);
-      if (!state.decks[0].path) loadNextIntoDeck(0, false);
+    state.automixPhase = "idle";
+    state.automixFading = false;
+    // Always run Automix on the LEFT deck (Deck A), leaving Deck B free!
+    setXf(0);
+    setDeckFader(0, 1.0);
+    const dk0 = state.decks[0];
+    if (dk0.playing) {
+      renderSideview();
+      return;
+    }
+    if (dk0.path && dk0.dur > 0 && dk0.pos < dk0.dur - 1) {
+      post({ cmd: "play", deck: 0 });
+    } else {
+      loadNextIntoDeck(0, true);
     }
     renderSideview();
   }
 
-  function canSmartSync(incomingDeck) {
-    const other = 1 - incomingDeck;
-    if (!state.automixSync || !state.decks[other].playing) return false;
-    const bIn = state.decks[incomingDeck].bpm, bOut = state.decks[other].bpm;
-    if (bIn <= 0 || bOut <= 0) return false;
-    // Only auto-sync if BPMs are within ±12% (never slow a 140 BPM track down to 63 BPM!)
-    return Math.abs(bIn - bOut) / bOut <= 0.12;
-  }
+  function canSmartSync() { return false; }
 
   function triggerMixNow() {
-    // If nothing is playing yet, kick off Automix on Deck A + pre-load Deck B!
-    if (!state.decks[0].playing && !state.decks[1].playing) {
+    if (!state.decks[0].playing) {
       startAutomix();
       return;
     }
-    const active = state.decks[0].playing && !state.decks[1].playing ? 0
-                 : (state.decks[1].playing && !state.decks[0].playing ? 1
-                 : (state.xf <= 0.5 ? 0 : 1));
-    const nextD = 1 - active;
-
-    if (!state.decks[nextD].path) {
-      if (!loadNextIntoDeck(nextD, true)) return;
-      // Wait for nextD to actually finish loading before starting the crossfade!
-      state.automixFrom = active;
-      state.automixFadeWhenReady = nextD;
-      return;
+    if (!state.automixQueue.length) return;
+    setXf(0);
+    if (state.automixFadeOn && state.automixFadeSec > 0) {
+      state.automixPhase = "fadeout";
+      state.automixFading = true;
+      state.automixStartMs = performance.now();
+    } else {
+      state.automixPhase = "idle";
+      state.automixFading = false;
+      post({ cmd: "pause", deck: 0 });
+      setDeckFader(0, 1.0);
+      loadNextIntoDeck(0, true);
     }
-    if (!state.decks[nextD].playing) {
-      if (canSmartSync(nextD)) post({ cmd: "sync", deck: nextD });
-      else post({ cmd: "rate", deck: nextD, val: 1.0 });
-      post({ cmd: "play", deck: nextD });
-    }
-    state.automixFrom = active;
-    state.automixFading = true;
-    state.automixStartMs = performance.now();
   }
 
   function stepAutomix() {
-    if (state.automixFading) {
+    const stEl = document.getElementById("amxStatus");
+    if (state.automixPhase === "fadeout") {
+      const dur = Math.max(0.5, state.automixFadeSec);
       const elapsed = (performance.now() - state.automixStartMs) / 1000;
-      const t = Math.max(0, Math.min(1, elapsed / Math.max(1, state.automixFadeSec)));
-      setXf(state.automixFrom === 0 ? t : 1 - t);
-      const stEl = document.getElementById("amxStatus");
-      if (stEl) stEl.textContent = `Mixing ${state.automixFrom === 0 ? "A -> B" : "B -> A"} (${elapsed.toFixed(1)}s / ${state.automixFadeSec}s)`;
+      const t = Math.max(0, Math.min(1, elapsed / dur));
+      setDeckFader(0, 1 - t);
+      if (stEl) stEl.textContent = `Fundiendo salida Deck A (${elapsed.toFixed(1)}s / ${dur}s)`;
       if (t >= 1) {
-        state.automixFading = false;
-        const oldD = state.automixFrom;
-        post({ cmd: "pause", deck: oldD });
-        // Immediately load the NEXT song from the queue into the deck that just stopped!
-        loadNextIntoDeck(oldD, false);
+        post({ cmd: "pause", deck: 0 });
+        setDeckFader(0, 0);
+        if (state.automixQueue.length) {
+          state.automixPhase = "waiting_load";
+          loadNextIntoDeck(0, true);
+        } else {
+          state.automixPhase = "idle";
+          state.automixFading = false;
+          setDeckFader(0, 1.0);
+        }
       }
       return;
     }
+
+    if (state.automixPhase === "waiting_load") {
+      if (stEl) stEl.textContent = "Cargando siguiente en Deck A...";
+      return;
+    }
+
+    if (state.automixPhase === "fadein") {
+      const dur = Math.max(0.5, Math.min(state.automixFadeSec, 3));
+      const elapsed = (performance.now() - state.automixStartMs) / 1000;
+      const t = Math.max(0, Math.min(1, elapsed / dur));
+      setDeckFader(0, t);
+      if (stEl) stEl.textContent = `Fundiendo entrada Deck A (${elapsed.toFixed(1)}s / ${dur}s)`;
+      if (t >= 1) {
+        setDeckFader(0, 1.0);
+        state.automixPhase = "idle";
+        state.automixFading = false;
+      }
+      return;
+    }
+
     if (!state.automix) return;
+    const dkA = state.decks[0];
+    const rem = Math.max(0, dkA.dur - dkA.pos);
+    const leadSec = state.automixFadeOn ? state.automixFadeSec : 0;
 
-    const active = state.xf <= 0.5 ? 0 : 1;
-    const nextD = 1 - active;
-    const dkA = state.decks[active], dkB = state.decks[nextD];
-
-    // Keep idle deck pre-loaded with the next song in queue
-    if (!dkB.playing && !dkB.path && !state.automixLoading[nextD] && state.automixQueue.length) {
-      loadNextIntoDeck(nextD, false);
-    }
-
-    // Trigger automatic crossfade when active deck reaches end - fadeSec
-    const rem = dkA.dur - dkA.pos;
-    const stEl = document.getElementById("amxStatus");
     if (stEl && dkA.playing) {
-      const nextName = dkB.title || (state.automixQueue[0] ? state.automixQueue[0].title : "End of list");
-      stEl.textContent = `Deck ${active === 0 ? "A" : "B"} -> Next: ${nextName} (${fmtTime(Math.max(0, rem - state.automixFadeSec))})`;
+      const nextName = state.automixQueue[0] ? state.automixQueue[0].title : "Fin de lista";
+      stEl.textContent = `Deck A -> ${nextName} (${fmtTime(Math.max(0, rem - leadSec))})`;
     }
-    if (dkA.playing && dkA.dur > 2 && rem <= state.automixFadeSec + 0.4 && (dkB.path || state.automixQueue.length)) {
+    if (dkA.playing && dkA.dur > 2 && rem <= leadSec + 0.35 && state.automixQueue.length) {
       triggerMixNow();
+    } else if (!dkA.playing && !state.automixLoading[0] && dkA.dur > 2 && rem <= 0.6 && state.automixQueue.length) {
+      setDeckFader(0, 1.0);
+      loadNextIntoDeck(0, true);
     }
   }
 
@@ -1852,7 +1867,9 @@
   document.getElementById("amxStop").onpointerdown = (e) => {
     if (e.button !== 0) return;
     state.automix = false;
+    state.automixPhase = "idle";
     state.automixFading = false;
+    setDeckFader(0, 1.0);
     post({ cmd: "pause", deck: 0 });
     post({ cmd: "pause", deck: 1 });
     renderSideview();
@@ -1908,24 +1925,27 @@
             <button class="hw-btn sm" id="amxNowBtn" title="Crossfade to next song now">MIX NOW</button>
           </div>
           <div class="amx-row">
-            <span style="font-size:10px;color:#8b94a3">Fade:</span>
-            <select id="amxFadeSel" class="dark-sel" style="flex:1">
-              <option value="4" ${state.automixFadeSec==4?"selected":""}>4 sec</option>
-              <option value="6" ${state.automixFadeSec==6?"selected":""}>6 sec</option>
-              <option value="8" ${state.automixFadeSec==8?"selected":""}>8 sec</option>
-              <option value="12" ${state.automixFadeSec==12?"selected":""}>12 sec</option>
+            <button class="hw-btn sm ${state.automixFadeOn ? "active-cyan" : ""}" id="amxFadeOnBtn" title="Fundir salida y entrada en Deck A">FUNDIR</button>
+            <select id="amxFadeSel" class="dark-sel" style="flex:1" title="Segundos de fundido en Deck A">
+              <option value="1" ${state.automixFadeSec==1?"selected":""}>1 seg</option>
+              <option value="2" ${state.automixFadeSec==2?"selected":""}>2 seg</option>
+              <option value="3" ${state.automixFadeSec==3?"selected":""}>3 seg</option>
+              <option value="4" ${state.automixFadeSec==4?"selected":""}>4 seg</option>
+              <option value="6" ${state.automixFadeSec==6?"selected":""}>6 seg</option>
+              <option value="8" ${state.automixFadeSec==8?"selected":""}>8 seg</option>
             </select>
             <button class="hw-btn sm ${state.automixLoop ? "active-amber" : ""}" id="amxLoopBtn" title="Repeat playlist">LOOP</button>
             <button class="hw-btn sm" id="amxClrBtn" title="Clear list">CLR</button>
           </div>
-          <div class="amx-status" id="amxStatus">${state.automix ? "Automix active..." : `Queue: ${state.automixQueue.length} songs`}</div>
+          <div class="amx-status" id="amxStatus">${state.automix ? "Automix Deck A activo..." : `Cola Deck A: ${state.automixQueue.length} pistas`}</div>
         </div>
         ${qHtml}`;
       document.getElementById("amxBtn").onclick = () => {
-        if (state.automix) { state.automix = false; state.automixFading = false; renderSideview(); }
+        if (state.automix) { state.automix = false; state.automixPhase = "idle"; state.automixFading = false; setDeckFader(0, 1.0); renderSideview(); }
         else startAutomix();
       };
       document.getElementById("amxNowBtn").onclick = () => triggerMixNow();
+      document.getElementById("amxFadeOnBtn").onclick = () => { state.automixFadeOn = !state.automixFadeOn; renderSideview(); saveSession(); };
       document.getElementById("amxFadeSel").onchange = (e) => { state.automixFadeSec = parseInt(e.target.value, 10); saveSession(); };
       document.getElementById("amxLoopBtn").onclick = () => { state.automixLoop = !state.automixLoop; renderSideview(); saveSession(); };
       document.getElementById("amxClrBtn").onclick = () => { state.automixQueue = []; renderSideview(); saveSession(); };
@@ -2022,6 +2042,7 @@
         if (sess.fileSort) { state.fileSort = sess.fileSort; if (fileSortSel) fileSortSel.value = sess.fileSort; }
         if (Array.isArray(sess.pinnedFiles)) state.pinnedFiles = sess.pinnedFiles;
         if (Array.isArray(sess.automixQueue)) state.automixQueue = sess.automixQueue;
+        if (sess.automixFadeOn !== undefined) state.automixFadeOn = !!sess.automixFadeOn;
         if (sess.automixFadeSec) state.automixFadeSec = sess.automixFadeSec;
         if (sess.automixLoop !== undefined) state.automixLoop = !!sess.automixLoop;
         if (sess.svTab) {
@@ -2030,6 +2051,7 @@
         }
         if (sess.skin) applySkin(sess.skin);
         if (sess.layout) applyLayout(sess.layout);
+        applyZoom(sess.uiZoom || "auto");
         renderSideview();
         if (sess.deck0) post({ cmd: "load", deck: 0, path: sess.deck0 });
         if (sess.deck1) post({ cmd: "load", deck: 1, path: sess.deck1 });
@@ -2067,13 +2089,17 @@
         state.automixLoading[m.deck] = false;
         if (state.automixPendingPlay[m.deck]) {
           state.automixPendingPlay[m.deck] = false;
-          if (canSmartSync(m.deck)) post({ cmd: "sync", deck: m.deck });
-          else post({ cmd: "rate", deck: m.deck, val: 1.0 });
-          post({ cmd: "play", deck: m.deck });
-          if (state.automixFadeWhenReady === m.deck) {
-            state.automixFadeWhenReady = -1;
-            state.automixFading = true;
+          post({ cmd: "rate", deck: m.deck, val: 1.0 });
+          if (m.deck === 0 && state.automixPhase === "waiting_load" && state.automixFadeOn && state.automixFadeSec > 0) {
+            setDeckFader(0, 0);
+            post({ cmd: "play", deck: 0 });
+            state.automixPhase = "fadein";
             state.automixStartMs = performance.now();
+          } else {
+            setDeckFader(m.deck, 1.0);
+            post({ cmd: "play", deck: m.deck });
+            state.automixPhase = "idle";
+            state.automixFading = false;
           }
         }
       } else if (m.type === "videoOutState") {
@@ -2239,6 +2265,33 @@
       }
     });
   }
+
+  // Smart Responsive UI Zoom for Laptops & Monitors (AUTO / 100% / 90% / 85% / 80% / 75%)
+  const zoomSel = document.getElementById("zoomSel");
+  function computeAutoZoom() {
+    const w = window.innerWidth, h = window.innerHeight;
+    if (w >= 1780 && h >= 960) return 1.0;
+    if (w >= 1420 && h >= 800) return 0.84;
+    if (w >= 1220 && h >= 680) return 0.76;
+    return 0.70;
+  }
+  function applyZoom(val) {
+    state.uiZoom = val || "auto";
+    if (zoomSel) zoomSel.value = state.uiZoom;
+    const z = state.uiZoom === "auto" ? computeAutoZoom() : Math.max(0.65, Math.min(1.15, parseFloat(state.uiZoom) || 1));
+    document.documentElement.style.setProperty("--ui-zoom", String(z));
+    try { localStorage.setItem("fdj_zoom", state.uiZoom); } catch {}
+    saveSession();
+  }
+  if (zoomSel) {
+    zoomSel.onchange = (e) => applyZoom(e.target.value);
+    applyZoom(localStorage.getItem("fdj_zoom") || "auto");
+  }
+  window.addEventListener("resize", () => {
+    if (state.uiZoom === "auto") {
+      document.documentElement.style.setProperty("--ui-zoom", String(computeAutoZoom()));
+    }
+  });
 
   // Live Layout Switcher (PRO DECK, STARTER, ESSENTIALS, PERFORMANCE)
   const layoutSel = document.getElementById("layoutSel");
